@@ -34,7 +34,7 @@ import { initialView, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
 import { togglesForHit } from "./searchQuery";
-import { NODE_PARAM, nodeFrom, replaceQuery, treeUrl } from "./urlState";
+import { isolateFrom, NODE_PARAM, nodeFrom, replaceQuery, treeUrl, withIsolate } from "./urlState";
 import { Shell, useIsPhone } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -210,6 +210,10 @@ export function App(): ReactElement {
   /** The node find last jumped to: glowing for a moment. */
   const [found, setFound] = useState<{ id: number; key: number } | null>(null);
   const [glowing, setGlowing] = useState(false);
+  /** The node the tree is laid out from (`isolate=<id>`), or null for the whole tree. */
+  const [isolated, setIsolated] = useState<number | null>(() =>
+    isolateFrom(window.location.search),
+  );
 
   // The latest values, for async work that outlives a render.
   const slicesRef = useRef(slices);
@@ -231,9 +235,13 @@ export function App(): ReactElement {
   const abort = useRef<AbortController | null>(null);
   const refreshBusy = useRef(false);
   const replayRef = useRef(replay);
+  const isolatedRef = useRef(isolated);
+  /** The server the page is on, so choosing another one can drop the isolation. */
+  const serverRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     replayRef.current = replay;
-  }, [replay]);
+    isolatedRef.current = isolated;
+  }, [replay, isolated]);
 
   const store = useMemo(() => buildStore(slices.map((s) => s.data)), [slices]);
 
@@ -309,6 +317,9 @@ export function App(): ReactElement {
   const choose = useCallback(
     (name: string) => {
       rememberServer(name);
+      // Node ids belong to one server: another server starts from its whole tree.
+      if (serverRef.current !== null && serverRef.current !== name) setIsolated(null);
+      serverRef.current = name;
       setServer(name);
       setActiveArea(null);
       setFocusRequest(null);
@@ -414,6 +425,47 @@ export function App(): ReactElement {
     [server, store, shown, loadDetail],
   );
 
+  /**
+   * Opens `id`: loads its children if they are not loaded yet (or the node is not in the
+   * store at all), then marks it expanded. Resolves false when the branch could not load.
+   */
+  const openBranch = useCallback(
+    async (id: number): Promise<boolean> => {
+      if (!server) return false;
+      if (store.nodes.has(id) && !needsFetch(store, id)) {
+        setExpanded((ex) => (ex.has(id) ? ex : new Set(ex).add(id)));
+        return true;
+      }
+      if (loading.has(id)) return false;
+      const gen = generation.current;
+      setLoading((l) => new Set(l).add(id));
+      const q = {
+        root: id,
+        depth: BRANCH_DEPTH,
+        show: shown,
+      };
+      try {
+        const r = await fetchTree(server, q, null);
+        if (gen !== generation.current || !r.data) return false;
+        const data = r.data;
+        setSlices((s) => [...s.filter((x) => x.q.root !== id), { q, etag: r.etag, data }]);
+        setExpanded((ex) => new Set(ex).add(id));
+        return true;
+      } catch (e) {
+        if (gen === generation.current)
+          setRefreshError(`Could not open SPOKE-${id}: ${errorOf(e).message}`);
+        return false;
+      } finally {
+        setLoading((l) => {
+          const n = new Set(l);
+          n.delete(id);
+          return n;
+        });
+      }
+    },
+    [server, store, loading, shown],
+  );
+
   const toggle = useCallback(
     async (id: number) => {
       if (!server) return;
@@ -425,44 +477,64 @@ export function App(): ReactElement {
         });
         return;
       }
-      if (!needsFetch(store, id)) {
-        setExpanded((ex) => new Set(ex).add(id));
-        return;
-      }
-      if (loading.has(id)) return;
-      const gen = generation.current;
-      setLoading((l) => new Set(l).add(id));
-      const q = {
-        root: id,
-        depth: BRANCH_DEPTH,
-        show: shown,
-      };
-      try {
-        const r = await fetchTree(server, q, null);
-        if (gen !== generation.current || !r.data) return;
-        const data = r.data;
-        setSlices((s) => [...s.filter((x) => x.q.root !== id), { q, etag: r.etag, data }]);
-        setExpanded((ex) => new Set(ex).add(id));
-      } catch (e) {
-        if (gen === generation.current)
-          setRefreshError(`Could not open SPOKE-${id}: ${errorOf(e).message}`);
-      } finally {
-        setLoading((l) => {
-          const n = new Set(l);
-          n.delete(id);
-          return n;
-        });
-      }
+      await openBranch(id);
     },
-    [server, store, expanded, loading, shown],
+    [server, store, expanded, openBranch],
   );
+
+  // ---- isolate ----
+  /** Lays the tree out from `id` alone (not the root), with `isolate=<id>` in the URL. */
+  const isolate = useCallback((id: number) => {
+    if (id === ROOT_ID) return;
+    setIsolated(id);
+    setFitKey((k) => k + 1);
+  }, []);
+  /** Back to the whole tree. */
+  const exitIsolate = useCallback(() => {
+    setIsolated(null);
+    setFitKey((k) => k + 1);
+  }, []);
+
+  // Keep `isolate=` in step with the state, so a reload keeps it.
+  useEffect(() => {
+    replaceQuery((p) => withIsolate(p, isolated));
+  }, [isolated]);
+
+  // Once the tree is ready, make sure the isolated node's children are loaded and open, and
+  // fit the view to them. A node that cannot be loaded (bad id) ends the isolation. A reload
+  // (a Show switch) asks again, since it may have dropped the branch's slice.
+  const preparedIso = useRef<number | null>(null);
+  const fittedIso = useRef<number | null>(null);
+  useEffect(() => {
+    if (isolated === null) {
+      preparedIso.current = null;
+      fittedIso.current = null;
+      return;
+    }
+    if (tree.kind === "loading") preparedIso.current = null;
+    if (tree.kind !== "ready" || preparedIso.current === isolated) return;
+    preparedIso.current = isolated;
+    const gen = generation.current;
+    void openBranch(isolated).then((ok) => {
+      if (gen !== generation.current || isolatedRef.current !== isolated) return;
+      if (!ok) {
+        setIsolated(null);
+      } else if (fittedIso.current !== isolated) {
+        fittedIso.current = isolated;
+        setFitKey((k) => k + 1);
+      }
+    });
+  }, [isolated, tree.kind, openBranch]);
 
   // Find: select and glide to a node, loading the branches down to it when it is not loaded.
   // `over` is a reload that has not rendered yet: its Show switches and slices.
   const jump = useCallback(
     async (id: number, over?: { show: Shown; slices: Slice[] }) => {
       if (!server) return;
+      // A jump outside the isolated branch leaves the isolation first.
+      const iso = isolatedRef.current;
       if (!over && store.nodes.has(id)) {
+        if (iso !== null && id !== iso && !ancestors(store, id).includes(iso)) setIsolated(null);
         select(id);
         requestFocus(id);
         return;
@@ -474,6 +546,7 @@ export function App(): ReactElement {
         const found = await fetchNode(server, id, show, null);
         if (gen !== generation.current || !found.data) return;
         const path = found.data.path.map((c) => c.id);
+        if (iso !== null && id !== iso && !path.includes(iso)) setIsolated(null);
         let work = over?.slices ?? slicesRef.current;
         let have = buildStore(work.map((s) => s.data));
         // Fetch from the deepest loaded ancestor until the node arrives.
@@ -656,25 +729,31 @@ export function App(): ReactElement {
     return () => window.clearInterval(t);
   }, [refresh]);
 
-  // Escape closes the panel.
+  // Escape closes the panel; with no panel open it leaves the isolated view (sheets, menus,
+  // the find box and replay handle their own Escape first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key !== "Escape") return;
+      if (detailRef.current) {
         setSelected(null);
         setDetail(null);
+      } else if (isolatedRef.current !== null && !replayRef.current && !e.defaultPrevented) {
+        exitIsolate();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [exitIsolate]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuNode = menu ? store.nodes.get(menu.id) : undefined;
 
+  // The tree is laid out from the isolated node when it is known, else from the root.
   const layout = useMemo(() => {
-    const keep = nextOnly ? nextOnlyKeep(store.nodes.values(), ROOT_ID) : null;
+    const layoutFrom = isolated !== null && store.nodes.has(isolated) ? isolated : ROOT_ID;
+    const keep = nextOnly ? nextOnlyKeep(store.nodes.values(), layoutFrom) : null;
     return layoutRadial(
-      ROOT_ID,
+      layoutFrom,
       (id) => {
         if (!expanded.has(id)) return [];
         const kids = knownChildren(store, id);
@@ -682,7 +761,8 @@ export function App(): ReactElement {
       },
       undefined,
     );
-  }, [store, expanded, nextOnly]);
+  }, [store, expanded, nextOnly, isolated]);
+  const isoNode = isolated !== null ? store.nodes.get(isolated) : undefined;
 
   // A find pick glows once; the glow is dropped after it has played.
   const glowAt = useCallback((id: number) => {
@@ -824,9 +904,11 @@ export function App(): ReactElement {
   const current = servers?.find((s) => s.name === server);
   const canReplay = current?.status === "ok" && versionAtLeast(current.version, 0, 4);
   const replayDisabled = tree.kind !== "ready" || !root || replay !== null || !canReplay;
+  // With nothing selected, replay covers the isolated branch, else the whole tree.
+  const replayScope = selected ?? isoNode?.id ?? ROOT_ID;
   const replayTitle = canReplay
-    ? selected !== null
-      ? `Replay the history of ${scopeLabel(selected, store.nodes.get(selected)?.title, selected === ROOT_ID)}`
+    ? selected !== null || isoNode
+      ? `Replay the history of ${scopeLabel(replayScope, store.nodes.get(replayScope)?.title, replayScope === ROOT_ID)}`
       : "Replay the history of the whole tree (select a node to replay just its branch)"
     : "Replay needs Spokes 0.4.0 or later";
   const replayLabel = replay?.kind === "loading" ? "Loading history…" : "Replay";
@@ -881,6 +963,8 @@ export function App(): ReactElement {
           At this point in the history the subtree did not exist yet (or is closed).
         </Message>
       );
+  } else if (root && isolated !== null && !isoNode) {
+    body = <Message title={`Loading ${spokeId(isolated)}…`} />;
   } else if (root) {
     body = (
       <Graph
@@ -928,8 +1012,25 @@ export function App(): ReactElement {
 
   const main = (
     <>
-      <div className="tree-bar">
+      <div className={`tree-bar ${isoNode && replay === null ? "isolating" : ""}`}>
         <span className="tree-crumb">{root?.title ?? "To do"}</span>
+        {isoNode && replay === null && (
+          <div className="tree-iso" role="status">
+            <span className="tree-iso-label">Isolated:</span>
+            <span className="tree-iso-id">{spokeId(isoNode.id)}</span>
+            <span className="tree-iso-title" title={isoNode.title}>
+              {isoNode.title}
+            </span>
+            <button
+              type="button"
+              className="btn tree-iso-exit"
+              onClick={exitIsolate}
+              aria-label={`Exit isolated view of ${spokeId(isoNode.id)}`}
+            >
+              Exit
+            </button>
+          </div>
+        )}
         <span className="tree-bar-gap" />
         <button
           type="button"
@@ -950,7 +1051,7 @@ export function App(): ReactElement {
         <button
           type="button"
           className="btn"
-          onClick={() => void startReplay(selected ?? ROOT_ID)}
+          onClick={() => void startReplay(replayScope)}
           disabled={replayDisabled}
           title={replayTitle}
         >
@@ -1024,7 +1125,7 @@ export function App(): ReactElement {
               type="button"
               className="btn"
               data-close-sheet
-              onClick={() => void startReplay(selected ?? ROOT_ID)}
+              onClick={() => void startReplay(replayScope)}
               disabled={replayDisabled}
               title={replayTitle}
             >
@@ -1126,6 +1227,9 @@ export function App(): ReactElement {
                   },
                   { label: "Expand all below", onPick: () => void expandAll(menuNode.id) },
                 ]
+              : []),
+            ...(menuNode.id !== ROOT_ID && menuNode.child_count > 0
+              ? [{ label: "Isolate", onPick: () => isolate(menuNode.id) }]
               : []),
             ...(menuNode.id !== ROOT_ID
               ? [

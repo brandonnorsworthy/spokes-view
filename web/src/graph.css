@@ -658,3 +658,59 @@
   margin-top: var(--sp-3);
   font-size: var(--fs-sm);
 }
+
+/* ---- Isolate: the tree bar names the branch shown alone, with the way back ---- */
+.tree-iso {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--waiting) 60%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--waiting) 12%, transparent);
+  font-size: var(--fs-sm);
+}
+.tree-iso-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--waiting);
+}
+.tree-iso-id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.tree-iso-title {
+  min-width: 0;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-iso-exit {
+  flex: none;
+  border-radius: 999px;
+}
+@media (max-width: 760px) {
+  /* The phone hides the tree bar; while isolated it shows just the isolated bar. */
+  .tree-bar.isolating {
+    display: flex;
+    min-height: 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .tree-bar.isolating > :not(.tree-iso) {
+    display: none;
+  }
+  .tree-iso {
+    flex: 1 1 auto;
+  }
+  .tree-iso-title {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+  .tree-iso-exit {
+    min-height: 44px;
+  }
+}
