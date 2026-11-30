@@ -177,3 +177,58 @@ Not authorized: tags, other stacks or images, pushes to upstream, changes to spo
 - **Future upstream merges:** every upstream front-end change will conflict with the Workbench and be ported by hand; Rust/CI syncs stay easy. Accepted by keeping the Workbench.
 - **Upstream CI changes come along:** `.trivyignore` waiver of libzstd CVE-2026-124851 until 2026-12-26, scheduled `base-image-watch.yml`, docker/login-action bump.
 - **Untestable bits:** a Source section needs a node with a source; spike needs a spike node. If production has none, they are tested only by unit/render tests and listed as untested.
+
+## What shipped (branch `sync-upstream`, 2026-11-30)
+
+All steps 1–8b are done, one commit each, plus two follow-up fixes. The gate passes: 285 web tests in 19 files, 27 cargo tests, and lint, format, typecheck, clippy and the build are all clean.
+
+- **Step 1:** merge commit `8feb86a`. Upstream's `src/`, `tests/`, `.github/`, `.trivyignore` and `mockups/` taken as is. `web/` is identical to main. Version 0.16.0. README is the fork's, plus upstream's API, Replay and Search documentation.
+- **Step 2** (`740dcac`): refinement replaces stage throughout. Adds spike, `Shown`, search/history/tracked API and `urlState.ts`.
+- **Step 3** (`fc37875`): `Icon`, `BrandMark` and `BottomSheet`. Phone top bar with a Filters button opening a "View options" sheet (page options, Areas, Show, Server). Five phone tabs; drawer and hamburger removed.
+- **Step 4** (`74d45fc`): Show done and Show dropped. The `done`, `dropped`, `next` and backlog `q`/`type`/`ref` params live in the URL, with prefs as the fallback. The old `includeClosed` pref migrates to both switches on.
+- **Step 5** (`9c19db5`): server search in the find box, as `searchQuery.ts`.
+- **Step 6** (`c752938`): Tracked page.
+- **Step 7** (`ea86937`): Replay, glows, a glow on the search hit picked, and "Expand all below".
+- **Step 8** (`f2a1456`): Source section in the details panel.
+- **Step 8b** (`80bee03`): epic hexagons, epic Kanban cards and Backlog rows.
+- **Fixes:**
+  - `806b77c`: the Tracked links carry show/next, and the Tracked page's find box uses server search.
+  - `1cf35ed`: Kanban cards stay inside their column. This bug was already in 0.7.1: cards were 631px wide in 281–379px columns. The Tracked page now links to Kanban, so phones get all five tabs.
+
+### Tested how
+
+Headless Chrome for Testing was driven over the DevTools protocol, because `playwright-core` is not installed and none was added. It ran against `./target/debug/spokes-view` with `Home=http://kdev3:10050`, at 1440×900 and 390×844.
+
+- **Pages:** Tree, Backlog, Kanban and Tracked load on desktop and phone.
+- **Phone shell:** five tabs, no hamburger or drawer. The Filters sheet holds Tree (Replay), Areas, Show and Server, and closes on Escape.
+- **Show switches:**
+  - Show done: 145 → 129 nodes when turned off.
+  - Show dropped sends `include_dropped=true`.
+  - A reload of `?dropped=1&next=1` restores all three switches.
+- **Search:**
+  - `SPOKE-388` gives an ID-badge hit.
+  - "merge upstream" gives SPOKE-389, 131 and 62 with matched chips, on desktop and in the phone Search overlay.
+  - Picking done SPOKE-388 turns on `done=1` and opens it.
+- **Tracked:** after `tracked: true` was set on SPOKE-389 over MCP HTTP, its card shows with progress and links to `kanban=389`.
+- **Replay:** plays SPOKE-388, reaching 3/14 with 3 glows after 4 s; Esc exits.
+- **Refinement:** the Kanban Refinement grouping rewrites `group=stage` to `group=refinement`, with columns idea…Ready and No refinement.
+- **Epics:** production has 22 epic nodes. Hexagons on the tree, `.card.epic` on Kanban and `.row.epic` on Backlog were all seen.
+
+### Untested
+
+- **Source section:** no production node has a source (`has_source` is false everywhere), so only render tests cover it.
+- **Spike styling:** production has no spike nodes, so only unit and palette tests cover it.
+- **iPhone:** Brandon's check is still to come.
+
+### Deviations
+
+- `refinementOf` reads `refinement` only. Upstream's "no refinement on closed tasks" rule (upstream `0214d2f`) was not ported.
+- The type palette test checks 4.5:1 against `--bg`. Light type colours on a chip tint were already below 4.5:1 before this change.
+- `tracked.ts` was created in Step 3, with the URL builder only, and Step 6 filled it.
+- `FindBox` has optional `server`/`show`/`onPick` props. Tree handles `?node=<id>` so that off-page hits from Kanban, Backlog and Tracked land on the node.
+- `EPIC_SCALE` and `hexagon()` live in `format.ts`, not `Graph.tsx`.
+- `ViewNode.dropped_child_count` is optional, where upstream's is required.
+- The "View options" sheet also closes on `[data-close-sheet]` (the Replay button).
+- The Kanban card-width fix was a pre-existing bug, fixed here.
+- Upstream's npm minor/patch bump (`a9722b4`) is not in: `web/package.json` stays the fork's.
+- **Two functions named `treeUrl`:** `api.ts` (API URL) and `urlState.ts` (page link). They are left as they are.
