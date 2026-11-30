@@ -348,7 +348,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
           tree: treeLink,
           backlog: server ? backlogUrl(server, rootId, shown, filter, nextOnly) : "/",
           kanban: server ? kanbanUrl(server, rootId, undefined, shown, nextOnly) : null,
-          tracked: server ? trackedUrl(server) : "/",
+          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
         find: (
           <FindBox

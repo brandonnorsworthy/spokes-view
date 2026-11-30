@@ -7,10 +7,11 @@ import { Icon } from "./Icon";
 import { kanbanUrl } from "./kanban";
 import { initialView, persistView, type Prefs } from "./prefs";
 import { Shell } from "./Shell";
+import { togglesForHit } from "./searchQuery";
 import { percentDone, sortTracked, trackedUrl } from "./tracked";
 import { TypeIcon } from "./TypeIcon";
-import type { TrackedEntry, TrackedResponse } from "./types";
-import { treeUrl } from "./urlState";
+import type { SearchHit, TrackedEntry, TrackedResponse } from "./types";
+import { NODE_PARAM, treeUrl } from "./urlState";
 import { useAreas } from "./useAreas";
 
 const REFRESH_MS = 30_000;
@@ -71,6 +72,20 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
     [server],
   );
 
+  // A server hit that is tracked opens its Kanban; any other opens the tree on it.
+  const pickHit = useCallback(
+    (hit: SearchHit) => {
+      if (!server) return;
+      if (data?.nodes.some((e) => e.node.id === hit.id)) {
+        jump(hit.id);
+        return;
+      }
+      const show = togglesForHit(hit, shown) ?? shown;
+      window.location.assign(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
+    },
+    [server, data, jump, shown, nextOnly],
+  );
+
   let body: ReactElement;
   if (!server) {
     body = <p className="tracked-note">Open this page from the tree.</p>;
@@ -121,7 +136,15 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
           kanban: null,
           tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
-        find: <FindBox nodes={() => data?.nodes.map((e) => e.node) ?? []} onJump={jump} />,
+        find: (
+          <FindBox
+            server={server}
+            show={shown}
+            nodes={() => data?.nodes.map((e) => e.node) ?? []}
+            onJump={jump}
+            onPick={pickHit}
+          />
+        ),
         areas: areas.map((a) => ({
           id: a.id,
           title: a.title,

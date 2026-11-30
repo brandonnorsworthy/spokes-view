@@ -1039,7 +1039,7 @@ export function App(): ReactElement {
             tree: server ? treeUrl(server, shown, nextOnly) : "/",
             backlog: server ? backlogUrl(server, ROOT_ID, shown, undefined, nextOnly) : "/",
             kanban: server ? kanbanUrl(server, ROOT_ID, undefined, shown, nextOnly) : null,
-            tracked: server ? trackedUrl(server) : "/",
+            tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
           },
           find: (
             // Find jumps in the live tree: it rests while a replay is showing.

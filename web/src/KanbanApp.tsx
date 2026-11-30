@@ -213,7 +213,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
           tree: treeHref,
           backlog: server ? backlogUrl(server, rootId, shown, undefined, nextOnly) : "/",
           kanban: server ? kanbanUrl(server, rootId, group, shown, nextOnly) : null,
-          tracked: server ? trackedUrl(server) : "/",
+          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
         find: (
           <FindBox
