@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 import {
   dueState,
   formatDate,
@@ -10,6 +10,8 @@ import {
   typeOf,
 } from "./format";
 import type { NodeResponse, ViewNode } from "./types";
+import { useIsPhone } from "./Shell";
+import { useSheetSnap, type SheetGrip } from "./useSheetSnap";
 import { RefinementChip, TypeChip } from "./TypeRefinementChips";
 import { ViewLinks } from "./ViewLinks";
 
@@ -48,6 +50,8 @@ interface DetailsProps {
   expanded?: boolean;
   /** Set: an Expand/Collapse button on a node with children. */
   onToggle?: (id: number) => void;
+  /** Phone sheet: drag handlers for the header, so it drags like the handle. */
+  grip?: SheetGrip;
 }
 
 const MAX_CHILDREN = 12;
@@ -108,11 +112,37 @@ function ProgressBar({ p }: { p: BranchProgress }): ReactElement {
   );
 }
 
-/** The side panel beside the graph; a bottom sheet on a phone (see panel.css). */
+/**
+ * The side panel beside the graph; a bottom sheet on a phone (see panel.css). On a phone
+ * it rests at half or full height, dragged by its handle and header.
+ */
 export function DetailPanel(props: DetailsProps): ReactElement {
+  const phone = useIsPhone();
+  const { attach, snap, grip, toggle } = useSheetSnap(phone, props.onClose);
+  const onHandleClick = (e: MouseEvent<HTMLButtonElement>): void => {
+    // A pointer tap is handled by the grip; a click with no pointer is the keyboard.
+    if (e.detail === 0) toggle();
+  };
   return (
-    <aside className="panel details detail-panel" aria-label="Details">
-      <NodeDetails {...props} />
+    <aside
+      ref={attach}
+      className="panel details detail-panel"
+      aria-label="Details"
+      data-snap={phone ? snap : undefined}
+    >
+      {phone && (
+        <button
+          type="button"
+          className="sheet-handle"
+          aria-label="Resize details"
+          aria-expanded={snap === "full"}
+          onClick={onHandleClick}
+          {...grip}
+        >
+          <span className="sheet-handle-bar" aria-hidden="true" />
+        </button>
+      )}
+      <NodeDetails {...props} grip={phone ? grip : undefined} />
     </aside>
   );
 }
@@ -120,7 +150,7 @@ export function DetailPanel(props: DetailsProps): ReactElement {
 /** Path, fields, children, notes and events of one node: the body of the panel. */
 export function NodeDetails(props: DetailsProps): ReactElement {
   const { detail, fromTree, timeZone, today, onClose, onSelect } = props;
-  const { server, onFocus, treeHref, expanded = false, onToggle, areaSlot = null } = props;
+  const { server, onFocus, treeHref, expanded = false, onToggle, areaSlot = null, grip } = props;
   const kids = props.children ?? [];
   const n: ViewNode | undefined = detail.data?.node ?? fromTree;
   const notes = detail.data?.node.notes ?? null;
@@ -173,7 +203,7 @@ export function NodeDetails(props: DetailsProps): ReactElement {
 
   return (
     <>
-      <div className="panel-head">
+      <div className="panel-head" {...grip}>
         <nav className="crumbs" aria-label="Path">
           {path.map((c) => (
             <span key={c.id}>

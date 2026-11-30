@@ -469,8 +469,52 @@ a.btn {
     box-shadow: var(--lift);
     z-index: 5;
     padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    transition: height 0.2s ease;
+  }
+  /* Rests at half or full; heights match sheetSnap.ts (55% of the screen; full leaves the
+     top bar and tab bar uncovered). */
+  .shell .shell-panel:has(> .detail-panel[data-snap]) {
+    max-height: none;
+  }
+  .shell .shell-panel > .detail-panel[data-snap="half"] {
+    height: 55dvh;
+    max-height: none;
+  }
+  .shell .shell-panel > .detail-panel[data-snap="full"] {
+    height: max(200px, calc(100dvh - 128px));
+    max-height: none;
+  }
+  .sheet-handle {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    height: 1.5rem;
+    margin: calc(-1 * var(--sp-2)) 0 var(--sp-1);
+    padding: 0.5rem 0;
+    background: none;
+    border: none;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sheet-handle-bar {
+    width: 2.5rem;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  .sheet-handle:focus-visible .sheet-handle-bar {
+    background: var(--muted);
+  }
+  .detail-panel .panel-head {
+    touch-action: none;
   }
   .legend-body {
     max-width: calc(100vw - 1.5rem);
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .detail-panel {
+    transition: none;
   }
 }
