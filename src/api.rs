@@ -3,11 +3,17 @@
 //! answer through (with its ETag, and a 304 when the browser's tag is still current).
 //!
 //! - `GET /api/servers`: the configured names, each probed for status and version.
-//! - `GET /api/servers/{name}/tree?root=&depth=&include_closed=`: a tree slice.
-//! - `GET /api/servers/{name}/nodes/{id}?include_closed=`: one node with notes.
+//! - `GET /api/servers/{name}/tree?root=&depth=&include_closed=&include_dropped=`: a tree slice.
+//! - `GET /api/servers/{name}/nodes/{id}?include_closed=&include_dropped=`: one node with notes.
+//!
+//! - `GET /api/servers/{name}/history?root=`: the replay history of a subtree (Spokes 0.4.0+).
+//! - `GET /api/servers/{name}/tracked`: the nodes marked tracked through MCP, with their
+//!   progress (Spokes 0.15.0+).
+//! - `GET /api/servers/{name}/search?q=&limit=&offset=&match=&include_closed=&include_dropped=&scope=`: fuzzy search (Spokes 0.5.0+).
 //!
 //! Errors are `{"error": "...", "code": "..."}` with `code` one of `bad_request`,
-//! `unknown_server`, `not_found`, `unreachable`, `too_old`, `upstream_error`.
+//! `unknown_server`, `not_found`, `unreachable`, `too_old`, `history_unsupported`, `tracked_unsupported`,
+//! `search_unsupported`, `upstream_error`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,6 +70,9 @@ pub fn router(state: AppState) -> Router {
         .route("/servers", get(servers))
         .route("/servers/{name}/tree", get(tree))
         .route("/servers/{name}/nodes/{id}", get(node))
+        .route("/servers/{name}/history", get(history))
+        .route("/servers/{name}/tracked", get(tracked))
+        .route("/servers/{name}/search", get(search))
         .fallback(|| async { not_found() })
         .method_not_allowed_fallback(|| async {
             ApiError::new(
@@ -134,7 +143,7 @@ fn upstream_error(server: &Server, e: UpstreamError, what: &str) -> ApiError {
         UpstreamError::TooOld => {
             ApiError::new(StatusCode::BAD_GATEWAY, "too_old", upstream::TOO_OLD)
         }
-        UpstreamError::NotFound => ApiError::new(
+        UpstreamError::NotFound(_) => ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
             format!("{what} is not in the tree on '{name}' (it may be closed or gone)"),
@@ -223,6 +232,15 @@ pub fn parse_bool(value: Option<&String>, name: &str) -> Result<bool, ApiError> 
         Some("false" | "0") => Ok(false),
         Some(_) => Err(ApiError::bad(format!("{name} must be true or false"))),
     }
+}
+
+/// `include_dropped` is optional: absent, Spokes lets it follow `include_closed` (and a
+/// Spokes older than 0.6.0 does not know it, so it is only forwarded when the page sent it).
+fn parse_include_dropped(value: Option<&String>) -> Result<Option<String>, ApiError> {
+    value
+        .map(|_| parse_bool(value, "include_dropped"))
+        .transpose()
+        .map(|v| v.map(|b| format!("&include_dropped={b}")))
 }
 
 /// The browser's `If-None-Match`, if it looks like entity tags (printable ASCII, short).
@@ -333,14 +351,19 @@ async fn tree(
     query: Result<Query<Vec<(String, String)>>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     let server = state.server(&name)?;
-    let p = params(query, &["root", "depth", "include_closed"])?;
+    let p = params(
+        query,
+        &["root", "depth", "include_closed", "include_dropped"],
+    )?;
     let root = match p.get("root") {
         None => 1,
         Some(v) => parse_id(v, "root")?,
     };
     let depth = parse_depth(p.get("depth"))?;
     let include_closed = parse_bool(p.get("include_closed"), "include_closed")?;
-    let path = format!("/api/tree?root={root}&depth={depth}&include_closed={include_closed}");
+    let dropped = parse_include_dropped(p.get("include_dropped"))?.unwrap_or_default();
+    let path =
+        format!("/api/tree?root={root}&depth={depth}&include_closed={include_closed}{dropped}");
     upstream::get(
         &state.client,
         server,
@@ -361,9 +384,10 @@ async fn node(
 ) -> Result<Response, ApiError> {
     let server = state.server(&name)?;
     let id = parse_id(&id, "id")?;
-    let p = params(query, &["include_closed"])?;
+    let p = params(query, &["include_closed", "include_dropped"])?;
     let include_closed = parse_bool(p.get("include_closed"), "include_closed")?;
-    let path = format!("/api/nodes/{id}?include_closed={include_closed}");
+    let dropped = parse_include_dropped(p.get("include_dropped"))?.unwrap_or_default();
+    let path = format!("/api/nodes/{id}?include_closed={include_closed}{dropped}");
     upstream::get(
         &state.client,
         server,
@@ -376,9 +400,217 @@ async fn node(
     .map_err(|e| upstream_error(server, e, &format!("SPOKE-{id}")))
 }
 
+/// Shown when a Spokes server answers `/api/history` with "no such endpoint".
+const HISTORY_UNSUPPORTED: &str = "this Spokes server is older than 0.4.0 and has no history API";
+
+async fn history(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    let p = params(query, &["root"])?;
+    let (path, what) = match p.get("root") {
+        None => ("/api/history".to_string(), "the tree".to_string()),
+        Some(v) => {
+            let root = parse_id(v, "root")?;
+            (format!("/api/history?root={root}"), format!("SPOKE-{root}"))
+        }
+    };
+    upstream::get(
+        &state.client,
+        server,
+        &path,
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| match e {
+        UpstreamError::NotFound(msg) if upstream::is_missing_endpoint(&msg) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "history_unsupported",
+            HISTORY_UNSUPPORTED,
+        ),
+        e => upstream_error(server, e, &what),
+    })
+}
+
+/// Shown when a Spokes server answers `/api/tracked` with "no such endpoint".
+const TRACKED_UNSUPPORTED: &str = "this Spokes server is older than 0.15.0 and has no tracked list";
+
+/// The nodes marked tracked through MCP, with their progress. Takes no parameters.
+async fn tracked(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    params(query, &[])?;
+    upstream::get(
+        &state.client,
+        server,
+        "/api/tracked",
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| match e {
+        UpstreamError::NotFound(msg) if upstream::is_missing_endpoint(&msg) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "tracked_unsupported",
+            TRACKED_UNSUPPORTED,
+        ),
+        e => upstream_error(server, e, "the tracked list"),
+    })
+}
+
+/// Shown when a Spokes server answers `/api/search` with "no such endpoint".
+const SEARCH_UNSUPPORTED: &str = "this Spokes server is older than 0.5.0 and has no search API";
+
+/// Longest search text Spokes accepts, in characters.
+const MAX_QUERY_CHARS: usize = 200;
+/// Most results Spokes returns.
+const MAX_SEARCH_LIMIT: i64 = 50;
+/// Furthest page start Spokes accepts.
+const MAX_SEARCH_OFFSET: i64 = 10_000;
+
+/// Percent-encodes every byte outside the unreserved set (`A-Z a-z 0-9 - . _ ~`).
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+async fn search(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    let p = params(
+        query,
+        &[
+            "q",
+            "limit",
+            "offset",
+            "match",
+            "include_closed",
+            "include_dropped",
+            "scope",
+        ],
+    )?;
+    let q = p
+        .get("q")
+        .ok_or_else(|| ApiError::bad("q is required"))?
+        .trim();
+    if q.chars().count() > MAX_QUERY_CHARS {
+        return Err(ApiError::bad(format!(
+            "q must be at most {MAX_QUERY_CHARS} characters"
+        )));
+    }
+    if !q.chars().any(char::is_alphanumeric) {
+        return Err(ApiError::bad("q must contain a letter or a digit"));
+    }
+    let limit = match p.get("limit") {
+        None => None,
+        Some(v) => Some(
+            v.trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (1..=MAX_SEARCH_LIMIT).contains(n))
+                .ok_or_else(|| {
+                    ApiError::bad(format!(
+                        "limit must be a whole number from 1 to {MAX_SEARCH_LIMIT}"
+                    ))
+                })?,
+        ),
+    };
+    let offset = match p.get("offset") {
+        None => None,
+        Some(v) => Some(
+            v.trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (0..=MAX_SEARCH_OFFSET).contains(n))
+                .ok_or_else(|| {
+                    ApiError::bad(format!(
+                        "offset must be a whole number from 0 to {MAX_SEARCH_OFFSET}"
+                    ))
+                })?,
+        ),
+    };
+    let match_mode = match p.get("match").map(|v| v.trim().to_ascii_lowercase()) {
+        None => None,
+        Some(m) if matches!(m.as_str(), "best" | "any" | "all") => Some(m),
+        Some(_) => return Err(ApiError::bad("match must be best, any or all")),
+    };
+    let include_closed = parse_bool(p.get("include_closed"), "include_closed")?;
+    let dropped = parse_include_dropped(p.get("include_dropped"))?;
+    let scope = match p.get("scope") {
+        None => None,
+        Some(v) => Some(parse_id(v, "scope")?),
+    };
+    let mut path = format!("/api/search?q={}", percent_encode(q));
+    if let Some(limit) = limit {
+        path.push_str(&format!("&limit={limit}"));
+    }
+    // Only forwarded when sent, so a Spokes that refuses unknown parameters still works.
+    if let Some(offset) = offset {
+        path.push_str(&format!("&offset={offset}"));
+    }
+    if let Some(m) = match_mode {
+        path.push_str(&format!("&match={m}"));
+    }
+    if include_closed {
+        path.push_str("&include_closed=true");
+    }
+    if let Some(dropped) = dropped {
+        path.push_str(&dropped);
+    }
+    if let Some(scope) = scope {
+        path.push_str(&format!("&scope={scope}"));
+    }
+    let what = scope.map_or_else(|| "the tree".to_string(), |id| format!("SPOKE-{id}"));
+    upstream::get(
+        &state.client,
+        server,
+        &path,
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| match e {
+        UpstreamError::NotFound(msg) if upstream::is_missing_endpoint(&msg) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "search_unsupported",
+            SEARCH_UNSUPPORTED,
+        ),
+        e => upstream_error(server, e, &what),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding() {
+        assert_eq!(percent_encode("fuzy serch"), "fuzy%20serch");
+        assert_eq!(percent_encode("aZ09-._~"), "aZ09-._~");
+        assert_eq!(percent_encode("a&b=c+d/é"), "a%26b%3Dc%2Bd%2F%C3%A9");
+    }
 
     #[test]
     fn ids() {
