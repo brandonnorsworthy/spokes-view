@@ -124,6 +124,7 @@ export function NodeDetails(props: DetailsProps): ReactElement {
   const kids = props.children ?? [];
   const n: ViewNode | undefined = detail.data?.node ?? fromTree;
   const notes = detail.data?.node.notes ?? null;
+  const source = detail.data?.node.source?.trim() ? detail.data.node.source : null;
   const path = detail.data?.path ?? [];
   const tz = detail.data?.time_zone ?? timeZone;
   const day = detail.data?.today ?? today;
@@ -320,6 +321,13 @@ export function NodeDetails(props: DetailsProps): ReactElement {
               </ul>
               {more > 0 && <p className="muted small">+{more} more</p>}
             </>
+          )}
+          {source && (
+            <section className="dp-source" aria-label="Source">
+              <h3>Source</h3>
+              <p className="muted small">The user&rsquo;s own words, as recorded.</p>
+              <pre className="source">{source}</pre>
+            </section>
           )}
           <h3>Notes</h3>
           {detail.loading && !detail.data ? (

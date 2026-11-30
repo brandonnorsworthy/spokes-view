@@ -58,7 +58,7 @@ const kids = [
   node({ id: 13, parent: 10, title: "Release", status: "open" }),
 ];
 
-function detailOf(n: ViewNode): DetailState {
+function detailOf(n: ViewNode, source?: string | null): DetailState {
   return {
     id: n.id,
     etag: null,
@@ -70,7 +70,7 @@ function detailOf(n: ViewNode): DetailState {
       time_zone: "UTC",
       today: "2026-11-24",
       path: [{ id: 2, title: "Work" }],
-      node: { ...n, notes: "Some notes" },
+      node: { ...n, notes: "Some notes", source },
       events: [{ id: 1, at: "2026-11-03T10:00:00Z", agent: "a", type: "created", detail: null }],
     },
   };
@@ -130,6 +130,22 @@ describe("DetailPanel", () => {
     expect(ready).toContain("refinement-chip");
     expect(ready).toContain(">Ready<");
     expect(ready).toContain('title="Refinement: Ready"');
+  });
+
+  it("shows a Source section before Notes when the node has a source", () => {
+    const html = render({ detail: detailOf(parent, "make it <fast>\nand small") });
+    expect(html).toContain("<h3>Source</h3>");
+    expect(html).toContain("own words, as recorded.");
+    expect(html).toContain('<pre class="source">make it &lt;fast&gt;\nand small</pre>');
+    expect(html.indexOf("<h3>Source</h3>")).toBeLessThan(html.indexOf("<h3>Notes</h3>"));
+  });
+
+  it("omits the Source section when the source is null, empty or blank", () => {
+    for (const source of [null, undefined, "", "  \n "]) {
+      const html = render({ detail: detailOf(parent, source) });
+      expect(html).not.toContain("Source");
+      expect(html).not.toContain("own words");
+    }
   });
 
   it("offers Show in tree when there is no focus handler", () => {

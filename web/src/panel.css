@@ -346,6 +346,19 @@ button.dp-next:focus-visible {
   max-height: 22rem;
   overflow: auto;
 }
+.source {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  background: var(--bg-3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-surface);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+  font-size: 0.9rem;
+  max-height: 22rem;
+  overflow: auto;
+}
 .events {
   list-style: none;
   padding: 0;
