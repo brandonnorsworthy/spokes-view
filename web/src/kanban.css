@@ -244,6 +244,149 @@
   background: var(--done);
 }
 
+/* Collapse toggle in a column header; a collapsed column is a narrow strip. */
+.col-fold,
+.col-strip {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.col-fold {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.col-fold:hover,
+.col-strip:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.col-fold:focus-visible,
+.col-strip:focus-visible,
+.col-tab:focus-visible,
+.show-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.col-strip {
+  width: 100%;
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--col-accent);
+  border-radius: var(--r-surface);
+  background: var(--bg-2);
+}
+.col-strip .count {
+  font-size: 11px;
+  color: var(--muted);
+}
+.col-strip-label {
+  writing-mode: vertical-rl;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.show-more {
+  height: 36px;
+  border: 1px dashed var(--rim);
+  border-radius: var(--r-surface);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.show-more:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* Phone column tabs: one per column, the chosen one is the column shown. */
+.col-tabs {
+  flex: none;
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.col-tabs::-webkit-scrollbar {
+  display: none;
+}
+.col-tab {
+  --col-accent: var(--rim);
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+.col-tab .count {
+  font-size: 11px;
+  font-weight: 400;
+}
+.col-tab[aria-selected="true"] {
+  background: var(--bg-3);
+  color: var(--text);
+  border-color: var(--col-accent);
+}
+.col-tab[data-group="status"][data-key="open"] {
+  --col-accent: var(--open);
+}
+.col-tab[data-group="status"][data-key="in_progress"] {
+  --col-accent: var(--in-progress);
+}
+.col-tab[data-group="status"][data-key="waiting"] {
+  --col-accent: var(--waiting);
+}
+.col-tab[data-group="status"][data-key="done"] {
+  --col-accent: var(--done);
+}
+.col-tab[data-group="status"][data-key="dropped"] {
+  --col-accent: var(--dropped);
+}
+.col-tab[data-group="refinement"][data-key="idea"] {
+  --col-accent: var(--refinement-idea);
+}
+.col-tab[data-group="refinement"][data-key="brainstormed"] {
+  --col-accent: var(--refinement-brainstormed);
+}
+.col-tab[data-group="refinement"][data-key="understood"] {
+  --col-accent: var(--refinement-understood);
+}
+.col-tab[data-group="refinement"][data-key="planned"] {
+  --col-accent: var(--refinement-planned);
+}
+.col-tab[data-group="refinement"][data-key="ready"] {
+  --col-accent: var(--refinement-ready);
+}
+
 @media (max-width: 760px) {
   .kb-bar {
     padding: 0 var(--sp-3);

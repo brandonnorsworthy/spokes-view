@@ -13,16 +13,22 @@ import { backlogUrl } from "./backlog";
 import { clock, isEpic, markers, spokeId, typeOf } from "./format";
 import {
   buildBoard,
+  CARD_PAGE,
+  collapsedFrom,
+  COLUMN_PARAM,
+  initialColumn,
   kanbanUrl,
   type Card,
   type Column,
   type Grouping,
   groupingFrom,
+  withCollapsed,
   withGrouping,
 } from "./kanban";
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
-import { Shell } from "./Shell";
+import { Icon } from "./Icon";
+import { Shell, useIsPhone } from "./Shell";
 import { togglesForHit } from "./searchQuery";
 import { NODE_PARAM, replaceQuery, treeUrl } from "./urlState";
 import { TypeChip } from "./TypeRefinementChips";
@@ -79,8 +85,39 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   const [group, setGroup] = useState<Grouping>(() => groupingFrom(window.location.search));
   const changeGroup = (next: Grouping): void => {
     setGroup(next);
-    replaceQuery((p) => withGrouping(p, next));
+    // New columns: a phone starts again from the default column.
+    setRequested(null);
+    replaceQuery((p) => {
+      withGrouping(p, next);
+      p.delete(COLUMN_PARAM);
+    });
   };
+
+  // Phones show one column at a time behind tabs; wide screens show them all, and any can
+  // fold to a strip. Big columns show CARD_PAGE cards at a time.
+  const phone = useIsPhone();
+  /** The phone column the URL or a tab asked for; `initialColumn` falls back when the board lacks it. */
+  const [requested, setRequested] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get(COLUMN_PARAM),
+  );
+  /** Columns folded to a strip on wide screens, by column key. */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
+    collapsedFrom(window.location.search),
+  );
+  /** Cards shown per column key, CARD_PAGE when absent. */
+  const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
+  const chooseColumn = (key: string): void => {
+    setRequested(key);
+    replaceQuery((p) => p.set(COLUMN_PARAM, key));
+  };
+  const toggleCollapsed = (key: string): void => {
+    const next = new Set(collapsed);
+    if (!next.delete(key)) next.add(key);
+    setCollapsed(next);
+    replaceQuery((p) => withCollapsed(p, next));
+  };
+  const showMore = (key: string): void =>
+    setLimits((l) => ({ ...l, [key]: (l[key] ?? CARD_PAGE) + CARD_PAGE }));
   // An old `group=stage` link is rewritten as `group=refinement`.
   useEffect(() => {
     replaceQuery((p) => withGrouping(p, groupingFrom(window.location.search)));
@@ -104,6 +141,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     const keep = nextOnlyKeep(data.nodes, rootId);
     return cols.map((c) => ({ ...c, cards: c.cards.filter((k) => keep.has(k.node.id)) }));
   }, [data, shown, group, nextOnly, rootId]);
+  const activeKey = initialColumn(board, requested);
   const rootNode = nodesById.get(rootId);
   const total = board.reduce((sum, c) => sum + c.cards.length, 0);
   const today = data?.today ?? "";
@@ -131,7 +169,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
         return;
       }
       boardRef.current
-        ?.querySelector(`[data-card-id="${id}"]`)
+        ?.querySelector(`[data-node-id="${id}"]`)
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
       open(id);
     },
@@ -168,20 +206,43 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       </Message>
     );
   } else {
+    const columns = phone ? board.filter((c) => c.key === activeKey) : board;
     body = (
-      <div className="board" ref={boardRef}>
-        {board.map((col) => (
-          <BoardColumn
-            key={col.key}
-            col={col}
-            group={group}
-            today={today}
-            selectedId={detail?.id ?? null}
-            kidsOf={kidsOf}
-            onOpen={open}
-          />
-        ))}
-      </div>
+      <>
+        {phone && (
+          <ColumnTabs board={board} group={group} activeKey={activeKey} onChoose={chooseColumn} />
+        )}
+        <div
+          className="board"
+          ref={boardRef}
+          style={
+            phone
+              ? undefined
+              : {
+                  gridTemplateColumns: board
+                    .map((c) => (collapsed.has(c.key) ? "2.75rem" : "minmax(15rem, 1fr)"))
+                    .join(" "),
+                }
+          }
+        >
+          {columns.map((col) => (
+            <BoardColumn
+              key={col.key}
+              col={col}
+              group={group}
+              today={today}
+              selectedId={detail?.id ?? null}
+              kidsOf={kidsOf}
+              onOpen={open}
+              phone={phone}
+              collapsed={!phone && collapsed.has(col.key)}
+              onToggleCollapsed={() => toggleCollapsed(col.key)}
+              limit={limits[col.key] ?? CARD_PAGE}
+              onShowMore={() => showMore(col.key)}
+            />
+          ))}
+        </div>
+      </>
     );
   }
 
@@ -282,6 +343,47 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   );
 }
 
+/** One tab per column on a phone: its label and count; the chosen one is shown below. */
+function ColumnTabs({
+  board,
+  group,
+  activeKey,
+  onChoose,
+}: {
+  board: readonly Column[];
+  group: Grouping;
+  activeKey: string | null;
+  onChoose: (key: string) => void;
+}): ReactElement {
+  const listRef = useRef<HTMLDivElement>(null);
+  // Keep the chosen tab in view when the row scrolls sideways.
+  useEffect(() => {
+    listRef.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeKey]);
+  return (
+    <div className="col-tabs" role="tablist" aria-label="Columns" ref={listRef}>
+      {board.map((col) => (
+        <button
+          key={col.key}
+          type="button"
+          role="tab"
+          className="col-tab"
+          data-group={group}
+          data-key={col.key}
+          aria-selected={col.key === activeKey}
+          onClick={() => onChoose(col.key)}
+        >
+          <span className="col-dot" aria-hidden="true" />
+          {col.label}
+          <span className="count mono">{col.cards.length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function BoardColumn({
   col,
   group,
@@ -289,6 +391,11 @@ function BoardColumn({
   selectedId,
   kidsOf,
   onOpen,
+  phone,
+  collapsed,
+  onToggleCollapsed,
+  limit,
+  onShowMore,
 }: {
   col: Column;
   group: Grouping;
@@ -296,20 +403,68 @@ function BoardColumn({
   selectedId: number | null;
   kidsOf: Map<number, ViewNode[]>;
   onOpen: (id: number) => void;
+  phone: boolean;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  limit: number;
+  onShowMore: () => void;
 }): ReactElement {
+  if (collapsed) {
+    return (
+      <section
+        className="column collapsed"
+        data-group={group}
+        data-key={col.key}
+        aria-label={col.label}
+      >
+        <button
+          type="button"
+          className="col-strip"
+          aria-expanded={false}
+          aria-label={`Expand ${col.label}`}
+          title={`Expand ${col.label}`}
+          onClick={onToggleCollapsed}
+        >
+          <Icon name="unfold" size="14px" />
+          <span className="col-dot" aria-hidden="true" />
+          <span className="count mono">{col.cards.length}</span>
+          <span className="col-strip-label">{col.label}</span>
+        </button>
+      </section>
+    );
+  }
+  const left = col.cards.length - limit;
   return (
-    <section className="column" data-group={group} data-key={col.key} aria-label={col.label}>
-      <h2>
-        <span className="col-dot" aria-hidden="true" />
-        {col.label}
-        <span className="count mono">{col.cards.length}</span>
-        <span className="col-rule" aria-hidden="true" />
-      </h2>
+    <section
+      className="column"
+      data-group={group}
+      data-key={col.key}
+      aria-label={col.label}
+      role={phone ? "tabpanel" : undefined}
+    >
+      {!phone && (
+        <h2>
+          <span className="col-dot" aria-hidden="true" />
+          {col.label}
+          <span className="count mono">{col.cards.length}</span>
+          <span className="col-rule" aria-hidden="true" />
+          <button
+            type="button"
+            className="col-fold"
+            aria-expanded={true}
+            aria-label={`Collapse ${col.label}`}
+            title={`Collapse ${col.label}`}
+            onClick={onToggleCollapsed}
+          >
+            <Icon name="fold" size="14px" />
+          </button>
+        </h2>
+      )}
       {col.cards.length === 0 ? (
         <div className="empty-slot">Nothing here</div>
       ) : (
         <ol className="cards">
-          {col.cards.map((c) => (
+          {col.cards.slice(0, limit).map((c) => (
             <li key={c.node.id}>
               <KanbanCard
                 card={c}
@@ -321,6 +476,11 @@ function BoardColumn({
             </li>
           ))}
         </ol>
+      )}
+      {left > 0 && (
+        <button type="button" className="show-more" onClick={onShowMore}>
+          Show more ({left} left)
+        </button>
       )}
     </section>
   );
@@ -349,7 +509,7 @@ function KanbanCard({
       type="button"
       className={`card ${n.deferred ? "deferred" : ""} ${isEpic(n) ? "epic" : ""}`}
       data-status={n.status}
-      data-card-id={n.id}
+      data-node-id={n.id}
       aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(n.id)}
     >
