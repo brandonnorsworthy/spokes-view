@@ -132,6 +132,13 @@
   text-decoration: line-through;
   color: var(--muted);
 }
+/* Epics stand out in the list. */
+.backlog .row.epic {
+  background-color: color-mix(in srgb, var(--t-epic) 12%, var(--bg-2));
+}
+.backlog .row.epic .row-title {
+  font-weight: 700;
+}
 .backlog .row.deferred {
   opacity: 0.6;
 }

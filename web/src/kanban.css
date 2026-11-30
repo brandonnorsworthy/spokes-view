@@ -179,6 +179,16 @@
   text-decoration: line-through;
   color: var(--muted);
 }
+/* Epics stand out on the board. */
+.card.epic {
+  border-color: var(--t-epic);
+  border-width: 2px;
+  border-left-width: 6px;
+  background: color-mix(in srgb, var(--t-epic) 12%, var(--bg-2));
+}
+.card.epic .card-title {
+  font-weight: 700;
+}
 .card.deferred {
   opacity: 0.6;
 }

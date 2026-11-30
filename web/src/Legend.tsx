@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import {
+  hexagon,
   MARKER_LEGEND,
   NODE_TYPES,
   REFINEMENTS,
@@ -102,6 +103,16 @@ export function Legend(): ReactElement {
                 <circle className="legend-shape s-open" cx="8" cy="8" r="4.5" />
               </svg>
               task, coloured by status
+            </li>
+            <li>
+              <svg width="16" height="16" aria-hidden="true">
+                <path
+                  className="legend-shape s-open epic"
+                  d={hexagon(6)}
+                  transform="translate(8 8)"
+                />
+              </svg>
+              epic: a larger hexagon
             </li>
             <li>
               <svg width="16" height="16" aria-hidden="true">

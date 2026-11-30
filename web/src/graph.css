@@ -48,6 +48,17 @@
   stroke: var(--bg);
   stroke-width: 1.5;
 }
+/* Epics: a hexagon outlined in the epic colour, filled by status like any task. Listed
+   before the selection and "next" outlines so those still show. */
+.node.epic .shape,
+.legend-shape.epic {
+  stroke: var(--t-epic);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.node.epic:focus-visible .shape {
+  stroke: var(--focus);
+}
 .node.root .shape {
   fill: var(--accent);
   stroke: none;

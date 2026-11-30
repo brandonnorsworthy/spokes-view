@@ -10,7 +10,7 @@ import {
 import { branchProgress, DetailPanel } from "./DetailPanel";
 import { FindBox } from "./FindBox";
 import { backlogUrl } from "./backlog";
-import { clock, markers, spokeId, typeOf } from "./format";
+import { clock, isEpic, markers, spokeId, typeOf } from "./format";
 import {
   buildBoard,
   kanbanUrl,
@@ -347,7 +347,7 @@ function KanbanCard({
   return (
     <button
       type="button"
-      className={`card ${n.deferred ? "deferred" : ""}`}
+      className={`card ${n.deferred ? "deferred" : ""} ${isEpic(n) ? "epic" : ""}`}
       data-status={n.status}
       data-card-id={n.id}
       aria-current={selected ? "true" : undefined}

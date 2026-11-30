@@ -2,7 +2,16 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import type { Layout, NodePos } from "./layout";
 import { branchProgress } from "./DetailPanel";
-import { clip, isAlert, markers, spokeId, STATUS_LABEL } from "./format";
+import {
+  clip,
+  EPIC_SCALE,
+  hexagon,
+  isAlert,
+  isEpic,
+  markers,
+  spokeId,
+  STATUS_LABEL,
+} from "./format";
 import { easeInOut, focusTarget, interpolateView, labelFlip, screenOf } from "./focus";
 import type { View } from "./focus";
 import type { Store } from "./treeStore";
@@ -603,7 +612,7 @@ const GLOW_COLOURS: Record<string, string> = {
 function glyphRadius(p: NodePos, store: Store, k: number): number {
   const n = store.nodes.get(p.id);
   if (n && isAreaPill(n, p)) return (FONT * onScreenGrowth(k)) / k;
-  const r = nodeRadius(p, n ? isParent(n, p, store) : false);
+  const r = n ? glyphBase(n, p, store) : nodeRadius(p, false);
   return r * glyphScale(k, p.room, r);
 }
 
@@ -748,7 +757,7 @@ function outwardLabelPx(
   let chars = clip(n.title, maxChars).length;
   for (const m of markers(n, today)) chars += 1 + m.glyph.length;
   if (hasKids) chars += ` +${n.descendant_count}`.length;
-  const r = hasKids ? PARENT_R : LEAF_R;
+  const r = (hasKids ? PARENT_R : LEAF_R) * (isEpic(n) ? EPIC_SCALE : 1);
   return (hasKids ? r + 20 : r + 6) + labelWidth(chars, FONT * grow);
 }
 
@@ -778,6 +787,16 @@ function isAreaPill(n: ViewNode | undefined, p: NodePos): boolean {
 function nodeRadius(p: NodePos, parent: boolean): number {
   if (p.depth === 0) return ROOT_R;
   return parent ? PARENT_R : LEAF_R;
+}
+
+/** Whether a node is drawn as an epic hexagon: an epic task that is not the root. */
+function isEpicGlyph(n: ViewNode, p: NodePos): boolean {
+  return isEpic(n) && p.depth > 0;
+}
+
+/** Radius of a node's glyph, layout units at glyph scale: an epic is drawn larger. */
+function glyphBase(n: ViewNode, p: NodePos, store: Store): number {
+  return nodeRadius(p, isParent(n, p, store)) * (isEpicGlyph(n, p) ? EPIC_SCALE : 1);
 }
 
 /**
@@ -907,14 +926,7 @@ function SelectedRing({ p, store, expanded, k, turn }: SelectedRingProps): React
       />
     );
   }
-  return (
-    <circle
-      className="selected-ring"
-      cx={p.x}
-      cy={p.y}
-      r={nodeRadius(p, isParent(n, p, store)) + 7}
-    />
-  );
+  return <circle className="selected-ring" cx={p.x} cy={p.y} r={glyphBase(n, p, store) + 7} />;
 }
 
 interface EdgesProps {
@@ -1008,7 +1020,7 @@ function placeInner(
       items.push({ id: p.id, x: at.x - hw, y: at.y - hh, width: 2 * hw, height: 2 * hh, rank: -1 });
       continue;
     }
-    const r = nodeRadius(p, isParent(n, p, store));
+    const r = glyphBase(n, p, store);
     const z = glyphScale(k, p.room, r);
     const half = r * z;
     items.push({
@@ -1144,7 +1156,8 @@ const Nodes = memo(function Nodes(props: NodesProps) {
         const n = store.nodes.get(p.id);
         if (!n) return null;
         const parent = isParent(n, p, store);
-        const r = nodeRadius(p, parent);
+        const epic = isEpicGlyph(n, p);
+        const r = glyphBase(n, p, store);
         const hasKids = n.child_count > 0;
         const isOpen = expanded.has(n.id) && p.childCount > 0;
         const collapsed = hasKids && !isOpen;
@@ -1161,7 +1174,7 @@ const Nodes = memo(function Nodes(props: NodesProps) {
         const hidden = collapsed ? n.descendant_count : 0;
         const label = clip(n.title, maxChars);
         const describe = [
-          n.kind,
+          epic ? "epic" : n.kind,
           STATUS_LABEL[n.status],
           n.effective_priority ? `priority ${n.effective_priority}` : "",
           ...ms.map((m) => m.title),
@@ -1185,6 +1198,7 @@ const Nodes = memo(function Nodes(props: NodesProps) {
           `s-${n.status}`,
           `k-${n.kind}`,
           p.depth === 0 ? "root" : "",
+          epic ? "epic" : "",
           parent ? "parent" : "leaf",
           n.deferred ? "deferred" : "",
           collapsed ? "collapsed" : "",
@@ -1229,7 +1243,13 @@ const Nodes = memo(function Nodes(props: NodesProps) {
                 )}
                 {collapsed && <circle className="collapsed-halo" r={r + (prio ? 7 : 4)} />}
                 {busy && <circle className="busy" r={r + 9} />}
-                {p.depth > 0 && parent ? (
+                {epic ? (
+                  <path
+                    className="shape"
+                    d={hexagon(r)}
+                    transform={`rotate(${((p.angle * 180) / Math.PI).toFixed(2)})`}
+                  />
+                ) : p.depth > 0 && parent ? (
                   <>
                     <circle className="shape track" r={r} />
                     {progress > 0 && (

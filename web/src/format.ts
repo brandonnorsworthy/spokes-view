@@ -51,6 +51,18 @@ export function isEpic(n: ViewNode): boolean {
   return n.kind === "task" && typeOf(n) === "epic";
 }
 
+/** An epic's glyph is a hexagon, clearly larger than a task's circle. */
+export const EPIC_SCALE = 1.7;
+
+/** SVG path of a regular hexagon of radius `r` centred on the origin, a vertex at angle 0. */
+export function hexagon(r: number): string {
+  const points = [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = (i * Math.PI) / 3;
+    return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+  });
+  return `M${points.join("L")}Z`;
+}
+
 export function spokeId(id: number): string {
   return `SPOKE-${id}`;
 }

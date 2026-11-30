@@ -4,6 +4,8 @@ import {
   daysUntil,
   clip,
   formatInstant,
+  EPIC_SCALE,
+  hexagon,
   isEpic,
   typeOf,
   refinementOf,
@@ -65,5 +67,16 @@ describe("format", () => {
     expect(isEpic(n({ kind: "task", type: "epic" }))).toBe(true);
     expect(isEpic(n({ kind: "area", type: "epic" }))).toBe(false);
     expect(isEpic(n({ kind: "task", type: "feature" }))).toBe(false);
+  });
+});
+
+describe("hexagon", () => {
+  it("draws six vertices at the radius, the first on the x axis", () => {
+    expect(hexagon(10)).toBe(
+      "M10.00 0.00L5.00 8.66L-5.00 8.66L-10.00 0.00L-5.00 -8.66L5.00 -8.66Z",
+    );
+  });
+  it("makes an epic clearly larger than a task", () => {
+    expect(EPIC_SCALE).toBeGreaterThan(1.5);
   });
 });

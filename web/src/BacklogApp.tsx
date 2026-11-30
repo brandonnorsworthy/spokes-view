@@ -20,6 +20,7 @@ import {
 import { branchProgress, DetailPanel } from "./DetailPanel";
 import {
   dueText,
+  isEpic,
   markers,
   NODE_TYPES,
   spokeId,
@@ -406,7 +407,7 @@ function BacklogRow({
   const progress = branchProgress(n, kids);
   return (
     <div
-      className={`row ${n.deferred ? "deferred" : ""} ${selected ? "selected" : ""}`}
+      className={`row ${n.deferred ? "deferred" : ""} ${selected ? "selected" : ""} ${isEpic(n) ? "epic" : ""}`}
       data-row-id={n.id}
       data-status={n.status}
       style={{ paddingLeft: `${row.depth * 1.25 + 0.4}rem`, "--depth": row.depth } as CSSProperties}
