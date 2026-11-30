@@ -133,7 +133,7 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
         links: {
           tree: server ? treeUrl(server, shown, nextOnly) : "/",
           backlog: server ? backlogUrl(server, ROOT, shown, undefined, nextOnly) : "/",
-          kanban: null,
+          kanban: server ? kanbanUrl(server, ROOT, undefined, shown, nextOnly) : null,
           tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
         find: (

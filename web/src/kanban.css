@@ -149,6 +149,8 @@
   margin: 0;
   padding: 0;
   display: grid;
+  /* One column as wide as the board column: long nowrap titles ellipsise instead of widening every card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
 }
 .card {
