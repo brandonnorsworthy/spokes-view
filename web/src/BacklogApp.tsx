@@ -31,6 +31,7 @@ import {
 } from "./format";
 import { FindBox } from "./FindBox";
 import { kanbanUrl } from "./kanban";
+import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
@@ -322,6 +323,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
           tree: treeLink,
           backlog: server ? backlogUrl(server, rootId) : "/",
           kanban: server ? kanbanUrl(server, rootId) : null,
+          tracked: server ? trackedUrl(server) : "/",
         },
         find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
         areas: sidebarAreas,

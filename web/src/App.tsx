@@ -18,6 +18,7 @@ import { clock, spokeId } from "./format";
 import { Graph } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
+import { trackedUrl } from "./tracked";
 import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
 import { nextOnlyKeep } from "./nextOnly";
@@ -740,6 +741,7 @@ export function App(): ReactElement {
             tree: server ? `/?server=${encodeURIComponent(server)}` : "/",
             backlog: server ? backlogUrl(server, ROOT_ID) : "/",
             kanban: server ? kanbanUrl(server, ROOT_ID) : null,
+            tracked: server ? trackedUrl(server) : "/",
           },
           find: <FindBox nodes={() => store.nodes.values()} onJump={(id) => void jump(id)} />,
           areas,

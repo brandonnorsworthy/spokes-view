@@ -20,6 +20,7 @@ import {
   groupingFrom,
   withGrouping,
 } from "./kanban";
+import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
 import { replaceQuery } from "./urlState";
@@ -192,6 +193,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
           tree: treeHref,
           backlog: server ? backlogUrl(server, rootId) : "/",
           kanban: server ? kanbanUrl(server, rootId, group) : null,
+          tracked: server ? trackedUrl(server) : "/",
         },
         find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
         areas: areas.map((a) => ({

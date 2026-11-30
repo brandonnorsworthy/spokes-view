@@ -3,15 +3,25 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type KeyboardEvent,
-  type MouseEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { AreaItem, Sidebar, VIEWS, ViewIcon, type SidebarProps } from "./Sidebar";
+import { BottomSheet } from "./BottomSheet";
+import { BrandMark } from "./BrandMark";
+import { Icon } from "./Icon";
+import {
+  AreaItem,
+  ServerControls,
+  ShowSwitches,
+  Sidebar,
+  VIEWS,
+  ViewIcon,
+  type SidebarProps,
+  type ViewName,
+} from "./Sidebar";
 
 export interface ShellProps {
-  /** The sidebar; on phones its fields also drive the top bar, area chips and tab bar. */
+  /** The sidebar; on phones its fields also drive the top bar, filter sheet and tab bar. */
   sidebar: SidebarProps;
   /** The page's own view; Shell wraps it in `<main>`, so do not render another. */
   main: ReactNode;
@@ -19,6 +29,8 @@ export interface ShellProps {
   panel: ReactNode | null;
   /** The page title in the phone top bar ("To do", an area or a project). */
   phoneTitle: string;
+  /** The page's own view options, first in the phone's filter sheet. */
+  options?: ReactNode;
 }
 
 const PHONE_QUERY = "(max-width: 760px)";
@@ -31,7 +43,7 @@ function subscribePhone(onChange: () => void): () => void {
   };
 }
 
-function useIsPhone(): boolean {
+export function useIsPhone(): boolean {
   return useSyncExternalStore(
     subscribePhone,
     () => window.matchMedia(PHONE_QUERY).matches,
@@ -39,57 +51,62 @@ function useIsPhone(): boolean {
   );
 }
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** The focusable elements inside `root` that are actually on screen. */
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) =>
-    el.checkVisibility({ checkVisibilityCSS: true }),
-  );
-}
-
 /** "Home · updated 4:12 PM" from the server name and the refresh caption. */
-function phoneCaption(server: string | null | undefined, caption: string): string {
+export function phoneCaption(server: string | null | undefined, caption: string): string {
   const updated = caption.charAt(0).toLowerCase() + caption.slice(1);
   return [server, updated].filter((s) => s).join(" · ");
 }
 
-function MenuIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
-    </svg>
-  );
+/** One phone tab: a view link, or the Search button that opens find. */
+export type PhoneTab = { kind: "view"; view: ViewName; label: string } | { kind: "search" };
+
+/** The phone tab bar's tabs: the views, with Search before Tracked. */
+export function phoneTabs(views: readonly { view: ViewName; label: string }[]): PhoneTab[] {
+  const tabs: PhoneTab[] = views.map(({ view, label }) => ({ kind: "view", view, label }));
+  const at = tabs.findIndex((t) => t.kind === "view" && t.view === "tracked");
+  tabs.splice(at < 0 ? tabs.length : at, 0, { kind: "search" });
+  return tabs;
 }
 
-function SearchIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-4-4" strokeLinecap="round" />
-    </svg>
-  );
-}
+const PHONE_TABS = phoneTabs(VIEWS);
 
-function CloseIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-/** The phone tab bar: the same views and links as the sidebar. */
+/** The phone tab bar: the sidebar's views plus Search, which opens the find overlay. */
 function TabBar({
   view,
   links,
   inert,
-}: Pick<SidebarProps, "view" | "links"> & { inert: boolean }): ReactElement {
+  searching,
+  onSearch,
+}: Pick<SidebarProps, "view" | "links"> & {
+  inert: boolean;
+  searching: boolean;
+  onSearch: (opener: HTMLButtonElement) => void;
+}): ReactElement {
   return (
     <nav className="shell-tabs" aria-label="View" inert={inert}>
-      {VIEWS.map(({ view: v, label }) => {
+      {PHONE_TABS.map((tab) => {
+        if (tab.kind === "search") {
+          return (
+            <button
+              key="search"
+              type="button"
+              className={`shell-tab ${searching ? "on" : ""}`}
+              aria-haspopup="dialog"
+              aria-expanded={searching}
+              onClick={(e) => {
+                onSearch(e.currentTarget);
+              }}
+            >
+              <span className="view-icon" aria-hidden="true">
+                <Icon name="search" size="100%" />
+              </span>
+              Search
+            </button>
+          );
+        }
+        const { view: v, label } = tab;
         const href = links[v];
+        const current = v === view && !searching;
         if (href === null) {
           return (
             <span key={v} className="shell-tab" aria-disabled="true">
@@ -101,7 +118,7 @@ function TabBar({
         return (
           <a
             key={v}
-            className={`shell-tab ${v === view ? "on" : ""}`}
+            className={`shell-tab ${current ? "on" : ""}`}
             href={href}
             aria-current={v === view ? "page" : undefined}
           >
@@ -114,104 +131,89 @@ function TabBar({
   );
 }
 
-/**
- * The page frame. Desktop: sidebar | main | docked panel. Phone (≤ 760px): top bar,
- * area chips, main, the panel as a bottom sheet and a tab bar; the sidebar becomes a
- * drawer and find opens as an overlay.
- */
-export function Shell({ sidebar, main, panel, phoneTitle }: ShellProps): ReactElement {
-  const phone = useIsPhone();
-  const [drawerWanted, setDrawerWanted] = useState(false);
-  const [findWanted, setFindWanted] = useState(false);
-  const drawerOpen = phone && drawerWanted;
-  const findOpen = phone && findWanted;
-  const covered = drawerOpen || findOpen;
+/** The phone filter sheet's contents: the page's options, areas, show switches, server. */
+function SheetSections({
+  sidebar,
+  options,
+}: {
+  sidebar: SidebarProps;
+  options: ReactNode;
+}): ReactElement {
+  return (
+    <>
+      {options}
+      {sidebar.areas.length > 0 && (
+        <section className="side-section" aria-labelledby="sheet-areas">
+          <h3 id="sheet-areas" className="side-heading">
+            Areas
+          </h3>
+          {sidebar.areas.map((area) => (
+            <AreaItem key={area.id} area={area} className="side-item side-area" />
+          ))}
+        </section>
+      )}
+      <section className="side-section side-show" aria-labelledby="sheet-show">
+        <h3 id="sheet-show" className="side-heading">
+          Show
+        </h3>
+        <ShowSwitches
+          includeClosed={sidebar.includeClosed}
+          onToggleClosed={sidebar.onToggleClosed}
+          nextOnly={sidebar.nextOnly}
+          onToggleNext={sidebar.onToggleNext}
+        />
+      </section>
+      <section className="side-section sheet-server" aria-labelledby="sheet-server">
+        <h3 id="sheet-server" className="side-heading">
+          Server
+        </h3>
+        <ServerControls server={sidebar.server} refresh={sidebar.refresh} />
+      </section>
+    </>
+  );
+}
 
-  const drawer = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const findButton = useRef<HTMLButtonElement>(null);
+const SHEET_ID = "shell-filters";
+
+/**
+ * The page frame. Desktop: sidebar | main | docked panel. Phone (≤ 760px): a top bar with
+ * the logo, the title and a Filters button that opens the view options as a bottom sheet;
+ * main; the panel as a bottom sheet; and a tab bar whose Search tab opens find full screen.
+ */
+export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps): ReactElement {
+  const phone = useIsPhone();
+  const [sheetWanted, setSheetWanted] = useState(false);
+  const [findWanted, setFindWanted] = useState(false);
+  const sheetOpen = phone && sheetWanted;
+  const findOpen = phone && findWanted;
+  const covered = sheetOpen || findOpen;
+
+  const findOpener = useRef<HTMLButtonElement | null>(null);
   const findLayer = useRef<HTMLDivElement>(null);
 
-  // Opening the drawer moves focus into it; closing it returns focus to the menu button.
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const root = drawer.current;
-    if (root) focusables(root)[0]?.focus();
-    const opener = menuButton.current;
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [drawerOpen]);
-
-  // The find overlay focuses its input; closing it returns focus to the find button.
+  // The find overlay focuses its input; closing it returns focus to the Search tab.
   useEffect(() => {
     if (!findOpen) return;
     findLayer.current?.querySelector<HTMLInputElement>("input")?.focus();
-    const opener = findButton.current;
+    const opener = findOpener.current;
     return () => {
       if (opener?.isConnected) opener.focus();
     };
   }, [findOpen]);
 
-  const closeDrawer = () => {
-    setDrawerWanted(false);
+  const closeSheet = () => {
+    setSheetWanted(false);
   };
   const closeFind = () => {
     setFindWanted(false);
   };
 
-  // Keep Tab inside the open drawer; Escape closes it.
-  const onDrawerKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!drawerOpen || !drawer.current) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeDrawer();
-      return;
-    }
-    if (e.key !== "Tab") return;
-    const items = focusables(drawer.current);
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (!first || !last) return;
-    const at = document.activeElement;
-    if (e.shiftKey && (at === first || !drawer.current.contains(at))) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && at === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
-
-  // Following a link or picking an area in the drawer is done with the drawer.
-  const onDrawerClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!drawerOpen) return;
-    if (e.target instanceof Element && e.target.closest("a[href], .side-area")) closeDrawer();
-  };
-
-  const classes = [
-    "shell",
-    panel ? "has-panel" : "",
-    drawerOpen ? "drawer-open" : "",
-    findOpen ? "find-open" : "",
-  ].join(" ");
+  const classes = ["shell", panel ? "has-panel" : "", findOpen ? "find-open" : ""].join(" ");
 
   return (
     <div className={classes}>
       <header className="shell-top" inert={covered}>
-        <button
-          ref={menuButton}
-          type="button"
-          className="shell-icon"
-          aria-label="Open menu"
-          aria-expanded={drawerOpen}
-          aria-controls="shell-drawer"
-          onClick={() => {
-            setDrawerWanted(true);
-          }}
-        >
-          <MenuIcon />
-        </button>
+        <BrandMark />
         <div className="shell-title">
           <span className="shell-title-text">{phoneTitle}</span>
           <span className="shell-caption">
@@ -219,48 +221,23 @@ export function Shell({ sidebar, main, panel, phoneTitle }: ShellProps): ReactEl
           </span>
         </div>
         <button
-          ref={findButton}
           type="button"
           className="shell-icon"
-          aria-label="Find"
+          aria-label="Filters"
+          title="Filters"
+          aria-expanded={sheetOpen}
+          aria-controls={SHEET_ID}
           onClick={() => {
-            setFindWanted(true);
+            setSheetWanted(true);
           }}
         >
-          <SearchIcon />
+          <Icon name="options" size="100%" />
         </button>
       </header>
 
-      {sidebar.areas.length > 0 && (
-        <div className="shell-chips" role="group" aria-label="Areas" inert={covered}>
-          {sidebar.areas.map((area) => (
-            <AreaItem key={area.id} area={area} className="shell-chip" />
-          ))}
-        </div>
-      )}
-
-      <div
-        id="shell-drawer"
-        ref={drawer}
-        className="shell-side"
-        role={drawerOpen ? "dialog" : undefined}
-        aria-modal={drawerOpen ? true : undefined}
-        aria-label={drawerOpen ? "Menu" : undefined}
-        inert={findOpen}
-        onKeyDown={onDrawerKey}
-        onClick={onDrawerClick}
-      >
-        <button
-          type="button"
-          className="shell-icon shell-drawer-close"
-          aria-label="Close menu"
-          onClick={closeDrawer}
-        >
-          <CloseIcon />
-        </button>
+      <div className="shell-side">
         <Sidebar {...sidebar} />
       </div>
-      <div className="shell-backdrop" hidden={!drawerOpen} onClick={closeDrawer} />
 
       <main className="shell-main" inert={covered}>
         {main}
@@ -272,7 +249,28 @@ export function Shell({ sidebar, main, panel, phoneTitle }: ShellProps): ReactEl
         </div>
       )}
 
-      <TabBar view={sidebar.view} links={sidebar.links} inert={covered} />
+      <TabBar
+        view={sidebar.view}
+        links={sidebar.links}
+        inert={covered}
+        searching={findOpen}
+        onSearch={(opener) => {
+          findOpener.current = opener;
+          setFindWanted(true);
+        }}
+      />
+
+      {phone && (
+        <BottomSheet
+          id={SHEET_ID}
+          open={sheetOpen}
+          title="View options"
+          onClose={closeSheet}
+          closeOn="a[href], .side-area"
+        >
+          <SheetSections sidebar={sidebar} options={options} />
+        </BottomSheet>
+      )}
 
       {findOpen && (
         <div

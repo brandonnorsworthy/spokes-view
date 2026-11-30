@@ -39,12 +39,32 @@
 }
 /* phone-only chrome */
 .shell-top,
-.shell-chips,
 .shell-tabs,
-.shell-backdrop,
-.shell-drawer-close,
 .shell-find {
   display: none;
+}
+
+/* ---- the logo: a gradient tile around a hub ---- */
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-ctl);
+  background: conic-gradient(
+    from 200deg,
+    var(--accent),
+    var(--waiting),
+    var(--next),
+    var(--accent)
+  );
+}
+.brand-mark-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bg);
 }
 
 /* ---- sidebar ---- */
@@ -68,9 +88,6 @@
 }
 .side-brand:hover .wordmark {
   text-decoration: underline;
-}
-.side-brand .hub-mark {
-  flex: none;
 }
 .side-brand .wordmark {
   font-family: var(--font-mono);
@@ -125,9 +142,14 @@
   background: none;
 }
 .view-icon {
+  display: grid;
   flex: none;
   width: 16px;
   height: 16px;
+}
+.view-icon svg {
+  width: 100%;
+  height: 100%;
 }
 .side-item:not(.on) .view-icon {
   color: var(--muted);
@@ -193,7 +215,8 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
-.side .refresh.busy svg {
+.side .refresh.busy svg,
+.bottom-sheet .refresh.busy svg {
   animation: side-spin 0.9s linear infinite;
 }
 @keyframes side-spin {
@@ -319,24 +342,96 @@
   margin-top: var(--sp-1);
 }
 
-/* ---- phone: top bar, chips, main, sheet, tab bar; sidebar as a drawer ---- */
+/* ---- bottom sheet: a modal that slides up from the bottom edge ---- */
+.bottom-sheet-backdrop {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+}
+.bottom-sheet-backdrop[hidden] {
+  display: none;
+}
+.bottom-sheet {
+  position: fixed;
+  z-index: 46;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  box-shadow: var(--lift);
+  transform: translateY(105%);
+  visibility: hidden;
+  transition:
+    transform 0.2s ease,
+    visibility 0s linear 0.2s;
+}
+.bottom-sheet.open {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 0.2s ease,
+    visibility 0s;
+}
+.bottom-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+.bottom-sheet-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.bottom-sheet-done {
+  min-height: 44px;
+}
+.bottom-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-height: 0;
+  padding: var(--sp-4) var(--sp-3) var(--sp-5);
+  overflow-y: auto;
+}
+.bottom-sheet .side-item,
+.bottom-sheet .side-switch {
+  min-height: 44px;
+}
+.sheet-server {
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+}
+
+/* ---- phone: top bar, main, panel sheet, tab bar; the sidebar's parts move to a sheet ---- */
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas:
       "top"
-      "chips"
       "main"
       "tabs";
+  }
+  .shell-side {
+    display: none;
   }
   .shell-top {
     grid-area: top;
     display: flex;
     align-items: center;
-    gap: var(--sp-1);
+    gap: var(--sp-3);
     height: calc(var(--top-h) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) var(--sp-2) 0;
+    padding: env(safe-area-inset-top) var(--sp-2) 0 var(--sp-3);
     background: var(--bg-2);
     border-bottom: 1px solid var(--line);
   }
@@ -362,7 +457,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
   }
   .shell-title-text {
     max-width: 100%;
@@ -373,96 +468,17 @@
     font-weight: 700;
   }
   .shell-caption {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--muted);
     font-family: var(--font-mono);
     font-size: 10px;
     white-space: nowrap;
   }
 
-  .shell-chips {
-    grid-area: chips;
-    display: flex;
-    gap: var(--sp-2);
-    padding: var(--sp-2) var(--sp-3);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .shell-chip {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--sp-2);
-    min-height: 44px;
-    padding: 0 var(--sp-3);
-    background: none;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--text);
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    white-space: nowrap;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .shell-chip .area-swatch {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-  .shell-chip.on {
-    background: var(--bg-3);
-    border-color: var(--accent);
-  }
-
   .shell-main {
     grid-area: main;
-  }
-
-  /* the drawer: the same sidebar, off screen until the menu button opens it */
-  .shell-side {
-    position: fixed;
-    z-index: 40;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(var(--side-w), 85vw);
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-    box-shadow: var(--lift);
-    transform: translateX(-100%);
-    visibility: hidden;
-    transition:
-      transform 0.2s ease,
-      visibility 0s linear 0.2s;
-  }
-  .shell.drawer-open .shell-side {
-    transform: none;
-    visibility: visible;
-    transition:
-      transform 0.2s ease,
-      visibility 0s;
-  }
-  .shell-drawer-close {
-    display: grid;
-    align-self: flex-end;
-    margin: var(--sp-2) var(--sp-2) 0 0;
-  }
-  .shell-side .side {
-    padding-top: 0;
-  }
-  /* the top bar's find button opens the overlay instead */
-  .shell-side .side-find {
-    display: none;
-  }
-  .shell-backdrop {
-    display: block;
-    position: fixed;
-    z-index: 35;
-    inset: 0;
-    background: rgb(0 0 0 / 0.45);
-  }
-  .shell-backdrop[hidden] {
-    display: none;
   }
 
   /* the details panel as a bottom sheet above the tab bar */
@@ -487,7 +503,7 @@
     grid-area: tabs;
     display: flex;
     height: calc(var(--tab-h) + env(safe-area-inset-bottom));
-    padding: 0 var(--sp-3) env(safe-area-inset-bottom);
+    padding: 0 var(--sp-1) env(safe-area-inset-bottom);
     background: var(--bg-2);
     border-top: 1px solid var(--line);
   }
@@ -498,11 +514,17 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
+    min-width: 0;
     min-height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
     color: var(--muted);
+    font: inherit;
     font-size: var(--fs-xs);
     font-weight: 600;
     text-decoration: none;
+    cursor: pointer;
   }
   .shell-tab .view-icon {
     width: 22px;
@@ -515,7 +537,7 @@
     opacity: 0.5;
   }
 
-  /* find as a full-width overlay under the safe area */
+  /* find as a full-screen page under the safe area (the Search tab) */
   .shell-find {
     display: block;
     position: fixed;
@@ -525,7 +547,7 @@
   .shell-find-backdrop {
     position: absolute;
     inset: 0;
-    background: rgb(0 0 0 / 0.45);
+    background: var(--bg);
   }
   .shell-find-bar {
     position: relative;
@@ -560,14 +582,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell-side,
-  .shell.drawer-open .shell-side {
+  .bottom-sheet,
+  .bottom-sheet.open {
     transition: none;
   }
   .shell-panel {
     animation: none;
   }
-  .side .refresh.busy svg {
+  .side .refresh.busy svg,
+  .bottom-sheet .refresh.busy svg {
     animation: none;
   }
 }
