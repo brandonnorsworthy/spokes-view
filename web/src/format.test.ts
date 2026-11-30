@@ -49,6 +49,13 @@ describe("format", () => {
     expect(refinementOf(n({ refinement: "shipped" }))).toBeNull();
   });
 
+  it("gives a done or dropped node no refinement, even with a stored value", () => {
+    const n = (over: object) => over as ViewNode;
+    expect(refinementOf(n({ refinement: "ready", status: "done" }))).toBeNull();
+    expect(refinementOf(n({ refinement: "idea", status: "dropped" }))).toBeNull();
+    expect(refinementOf(n({ refinement: "idea", status: "open" }))).toBe("idea");
+  });
+
   it("ignores the old stage field", () => {
     const n = (over: object) => over as ViewNode;
     expect(refinementOf(n({ stage: "planned" }))).toBeNull();

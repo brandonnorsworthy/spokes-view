@@ -194,4 +194,18 @@ describe("buildBoard by refinement", () => {
     expect(ids("ready")).toEqual([3]);
     expect(ids("none")).toEqual([4, 5, 6]);
   });
+
+  it("leaves closed nodes out, even when they are shown and carry a stored value", () => {
+    const closed = slice(1, [
+      node(1, null),
+      node(2, 1, { refinement: "idea" }),
+      node(3, 1, { refinement: "ready", status: "done" }),
+      node(4, 1, { status: "dropped" }),
+      node(5, 1),
+    ]);
+    const cards = buildBoard(closed, { done: true, dropped: true }, "refinement").flatMap((c) =>
+      c.cards.map((card) => card.node.id),
+    );
+    expect(cards).toEqual([2, 5]);
+  });
 });
