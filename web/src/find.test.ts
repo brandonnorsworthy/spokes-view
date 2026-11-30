@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findNodes, parseSpokeId } from "./find";
+import { findNodes, isSearchable, parseSpokeId } from "./find";
 import type { ViewNode } from "./types";
 
 function node(id: number, title: string, effective_priority: number | null = null): ViewNode {
@@ -27,6 +27,18 @@ describe("parseSpokeId", () => {
     expect(parseSpokeId("-3")).toBeNull();
     expect(parseSpokeId("0")).toBeNull();
     expect(parseSpokeId("99999999999999999999")).toBeNull();
+  });
+});
+
+describe("isSearchable", () => {
+  it("needs a letter or a digit", () => {
+    expect(isSearchable("plan")).toBe(true);
+    expect(isSearchable("SPOKE-12")).toBe(true);
+    expect(isSearchable("  7 ")).toBe(true);
+    expect(isSearchable("café")).toBe(true);
+    expect(isSearchable("")).toBe(false);
+    expect(isSearchable("   ")).toBe(false);
+    expect(isSearchable("-- / ?")).toBe(false);
   });
 });
 

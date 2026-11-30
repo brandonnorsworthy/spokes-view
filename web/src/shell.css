@@ -280,15 +280,16 @@
   position: absolute;
   z-index: 30;
   top: calc(100% + var(--sp-1));
+  /* as wide as the box: the sidebar scrolls, so anything wider is clipped */
   left: 0;
-  min-width: 100%;
-  width: 22rem;
-  max-width: calc(100vw - 2 * var(--sp-3));
+  right: 0;
   padding: var(--sp-1);
   background: var(--bg-2);
   border: 1px solid var(--line);
   border-radius: var(--r-surface);
   box-shadow: var(--lift);
+  max-height: min(70vh, 34rem);
+  overflow-y: auto;
 }
 .find-pop[hidden] {
   display: none;
@@ -329,6 +330,62 @@
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
+}
+/* a server hit: title, path and matched keywords on separate lines */
+.find-hit.rich {
+  align-items: flex-start;
+  padding-block: var(--sp-1);
+}
+.find-hit.rich > .find-dot {
+  margin-top: 6px;
+}
+.find-hit-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.find-hit-main > .find-hit-title {
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.find-hit-path {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-idbadge {
+  display: inline-block;
+  margin-right: var(--sp-1);
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-ctl);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+.find-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.find-chip {
+  padding: 0 6px;
+  background: var(--bg-3);
+  border-radius: var(--r-ctl);
+  color: var(--text);
+}
+.find-more .find-hit-title {
+  color: var(--accent);
 }
 .find-empty,
 .find-note {
@@ -562,9 +619,21 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  /* the results fill the screen below the bar: positioned on the bar, not the input */
+  .shell-find-bar .find {
+    position: static;
+  }
   .shell-find-bar .find-pop {
-    width: auto;
-    right: 0;
+    top: 100%;
+    max-height: calc(100dvh - 100%);
+    padding: var(--sp-1) var(--sp-2) calc(env(safe-area-inset-bottom) + var(--sp-2));
+    background: var(--bg);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .shell-find-bar .find-hit {
+    min-height: 44px;
   }
   .shell-find-bar .find-key {
     display: none;

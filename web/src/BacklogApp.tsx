@@ -36,8 +36,9 @@ import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import { ROOT_ID } from "./treeStore";
-import type { ViewNode } from "./types";
-import { filterFrom, replaceQuery, treeUrl, withFilter } from "./urlState";
+import type { SearchHit, Shown, ViewNode } from "./types";
+import { togglesForHit } from "./searchQuery";
+import { filterFrom, NODE_PARAM, replaceQuery, treeUrl, withFilter } from "./urlState";
 import { TypeRefinementChips } from "./TypeRefinementChips";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
@@ -128,18 +129,36 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   }, [selectedId, rows]);
 
   const treeLink = server ? treeUrl(server, shown, nextOnly) : "/";
+  // A node not in this list opens on the tree, which loads the branches down to it.
+  const showOnTree = useCallback(
+    (id: number, show: Shown) => {
+      const href = server
+        ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}`
+        : treeLink;
+      window.location.assign(href);
+    },
+    [server, nextOnly, treeLink],
+  );
   const jump = useCallback(
     (id: number) => {
       const row = outline.find((r) => r.node.id === id);
       if (!row) {
-        window.location.assign(treeLink);
+        showOnTree(id, shown);
         return;
       }
       setCollapsed((c) => (row.ancestors.some((a) => c.has(a)) ? new Set() : c));
       openDetail(id);
       scrollTo.current = id;
     },
-    [outline, openDetail, treeLink],
+    [outline, shown, openDetail, showOnTree],
+  );
+  // A search hit outside the list goes to the tree with the Show switches it needs.
+  const pickHit = useCallback(
+    (hit: SearchHit) => {
+      if (outline.some((r) => r.node.id === hit.id)) jump(hit.id);
+      else showOnTree(hit.id, togglesForHit(hit, shown) ?? shown);
+    },
+    [outline, shown, jump, showOnTree],
   );
 
   const sidebarAreas: SidebarArea[] = areas.map((a) => ({
@@ -330,7 +349,15 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
           kanban: server ? kanbanUrl(server, rootId, undefined, shown, nextOnly) : null,
           tracked: server ? trackedUrl(server) : "/",
         },
-        find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
+        find: (
+          <FindBox
+            server={server}
+            show={shown}
+            nodes={() => data?.nodes ?? []}
+            onJump={jump}
+            onPick={pickHit}
+          />
+        ),
         areas: sidebarAreas,
         shown,
         onToggleDone: toggleDone,

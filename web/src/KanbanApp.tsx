@@ -23,10 +23,11 @@ import {
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
-import { replaceQuery, treeUrl } from "./urlState";
+import { togglesForHit } from "./searchQuery";
+import { NODE_PARAM, replaceQuery, treeUrl } from "./urlState";
 import { TypeChip } from "./TypeRefinementChips";
 import { ROOT_ID } from "./treeStore";
-import type { TreeResponse, ViewNode } from "./types";
+import type { SearchHit, Shown, TreeResponse, ViewNode } from "./types";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
 
@@ -113,10 +114,20 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     document.title = `${title} · Spokes view`;
   }, [rootNode]);
 
+  // A node not on this board opens on the tree, which loads the branches down to it.
+  const showOnTree = useCallback(
+    (id: number, show: Shown) => {
+      const href = server
+        ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}`
+        : treeHref;
+      window.location.assign(href);
+    },
+    [server, nextOnly, treeHref],
+  );
   const jump = useCallback(
     (id: number) => {
       if (!nodesById.has(id)) {
-        window.location.assign(treeHref);
+        showOnTree(id, shown);
         return;
       }
       boardRef.current
@@ -124,7 +135,15 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
       open(id);
     },
-    [nodesById, treeHref, open],
+    [nodesById, shown, showOnTree, open],
+  );
+  // A search hit off the board goes to the tree with the Show switches it needs.
+  const pickHit = useCallback(
+    (hit: SearchHit) => {
+      if (nodesById.has(hit.id)) jump(hit.id);
+      else showOnTree(hit.id, togglesForHit(hit, shown) ?? shown);
+    },
+    [nodesById, shown, jump, showOnTree],
   );
 
   let body: ReactElement;
@@ -196,7 +215,15 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
           kanban: server ? kanbanUrl(server, rootId, group, shown, nextOnly) : null,
           tracked: server ? trackedUrl(server) : "/",
         },
-        find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
+        find: (
+          <FindBox
+            server={server}
+            show={shown}
+            nodes={() => data?.nodes ?? []}
+            onJump={jump}
+            onPick={pickHit}
+          />
+        ),
         areas: areas.map((a) => ({
           id: a.id,
           title: a.title,

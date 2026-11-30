@@ -11,6 +11,11 @@ export function parseSpokeId(q: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+/** A query worth sending to the server's search: it has a letter or digit (Spokes refuses one without). */
+export function isSearchable(q: string): boolean {
+  return /[\p{L}\p{N}]/u.test(q);
+}
+
 /** Match quality, best first. */
 const Rank = { ExactId: 0, TitlePrefix: 1, WordStart: 2, Substring: 3 } as const;
 type Rank = (typeof Rank)[keyof typeof Rank];

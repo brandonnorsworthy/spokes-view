@@ -23,7 +23,8 @@ import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
 import { nextOnlyKeep } from "./nextOnly";
 import { initialView, persistView } from "./prefs";
-import { treeUrl } from "./urlState";
+import { togglesForHit } from "./searchQuery";
+import { NODE_PARAM, nodeFrom, replaceQuery, treeUrl } from "./urlState";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -38,7 +39,7 @@ import {
   ROOT_ID,
   type Store,
 } from "./treeStore";
-import type { ServerEntry, Shown, TreeResponse } from "./types";
+import type { SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
 
 /** Levels loaded on a server's first load, and per branch opened later. */
 const FIRST_DEPTH = 3;
@@ -186,6 +187,7 @@ export function App(): ReactElement {
 
   // Load (or reload) a server. `keep` keeps expansion and selection (a Show switch).
   // `whole` loads the full tree (depth EXPAND_ALL_DEPTH, under the node cap) for "Only what's next".
+  // Resolves to the slices it loaded, or null when it failed or was overtaken.
   const load = useCallback(async (name: string, show: Shown, keep: boolean, whole: boolean) => {
     const gen = ++generation.current;
     abort.current?.abort();
@@ -208,7 +210,7 @@ export function App(): ReactElement {
         show,
       };
       const first = await fetchTree(name, rootQuery, null, ctl.signal);
-      if (gen !== generation.current || !first.data) return;
+      if (gen !== generation.current || !first.data) return null;
       const loaded: Slice[] = [{ q: rootQuery, etag: first.etag, data: first.data }];
       // Reload the branches that were open, with the new Show setting.
       // The whole tree already holds them.
@@ -225,7 +227,7 @@ export function App(): ReactElement {
         }),
         4,
       );
-      if (gen !== generation.current) return;
+      if (gen !== generation.current) return null;
       for (const s of got) if (s) loaded.push(s);
       setSlices(loaded);
       const loadedStore = buildStore(loaded.map((s) => s.data));
@@ -241,9 +243,11 @@ export function App(): ReactElement {
       const now = new Date();
       setChangedAt(now);
       setCheckedAt(now);
+      return loaded;
     } catch (e) {
-      if (isAbort(e) || gen !== generation.current) return;
+      if (isAbort(e) || gen !== generation.current) return null;
       setTree({ kind: "error", error: errorOf(e) });
+      return null;
     }
   }, []);
 
@@ -400,21 +404,23 @@ export function App(): ReactElement {
   );
 
   // Find: select and glide to a node, loading the branches down to it when it is not loaded.
+  // `over` is a reload that has not rendered yet: its Show switches and slices.
   const jump = useCallback(
-    async (id: number) => {
+    async (id: number, over?: { show: Shown; slices: Slice[] }) => {
       if (!server) return;
-      if (store.nodes.has(id)) {
+      if (!over && store.nodes.has(id)) {
         select(id);
         requestFocus(id);
         return;
       }
+      const show = over?.show ?? shown;
       const gen = generation.current;
       setRefreshError(null);
       try {
-        const found = await fetchNode(server, id, shown, null);
+        const found = await fetchNode(server, id, show, null);
         if (gen !== generation.current || !found.data) return;
         const path = found.data.path.map((c) => c.id);
-        let work = slicesRef.current;
+        let work = over?.slices ?? slicesRef.current;
         let have = buildStore(work.map((s) => s.data));
         // Fetch from the deepest loaded ancestor until the node arrives.
         while (!have.nodes.has(id)) {
@@ -423,7 +429,7 @@ export function App(): ReactElement {
           const q = {
             root: from,
             depth: BRANCH_DEPTH,
-            show: shown,
+            show,
           };
           const r = await fetchTree(server, q, null);
           if (gen !== generation.current) return;
@@ -453,6 +459,32 @@ export function App(): ReactElement {
     },
     [server, store, shown, select, requestFocus],
   );
+
+  // A search hit that "Show done" / "Show dropped" hide turns those on (URL and prefs follow
+  // `shown`), reloads the tree under them, and then jumps.
+  const pickHit = useCallback(
+    async (hit: SearchHit) => {
+      const next = togglesForHit(hit, shown);
+      if (!next || !server) {
+        await jump(hit.id);
+        return;
+      }
+      setShown(next);
+      const slices = await load(server, next, true, nextOnly);
+      if (slices) await jump(hit.id, { show: next, slices });
+    },
+    [server, shown, nextOnly, load, jump],
+  );
+
+  // `?node=<id>` (a hit picked on another page): once the tree is ready, jump to it.
+  const pendingNode = useRef<number | null>(nodeFrom(window.location.search));
+  useEffect(() => {
+    const id = pendingNode.current;
+    if (id === null || !server || tree.kind !== "ready") return;
+    pendingNode.current = null;
+    replaceQuery((p) => p.delete(NODE_PARAM));
+    void jump(id);
+  }, [server, tree.kind, jump]);
 
   // Open every branch, fetching the ones not loaded yet, up to EXPAND_ALL_LIMIT drawn nodes.
   const expandAll = useCallback(async () => {
@@ -739,7 +771,15 @@ export function App(): ReactElement {
             kanban: server ? kanbanUrl(server, ROOT_ID, undefined, shown, nextOnly) : null,
             tracked: server ? trackedUrl(server) : "/",
           },
-          find: <FindBox nodes={() => store.nodes.values()} onJump={(id) => void jump(id)} />,
+          find: (
+            <FindBox
+              server={server}
+              show={shown}
+              nodes={() => store.nodes.values()}
+              onJump={(id) => void jump(id)}
+              onPick={(hit) => void pickHit(hit)}
+            />
+          ),
           areas,
           shown,
           onToggleDone: toggleDone,
