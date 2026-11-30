@@ -27,15 +27,12 @@
   --t-chore: #8f97b3;
   --t-idea: #e0af68;
   --t-epic: #bb9af7;
-  --stage-idea: #8f97b3;
-  --stage-backlog: #a9b1d6;
-  --stage-brainstormed: #7dcfff;
-  --stage-understood: #73daca;
-  --stage-planned: #bb9af7;
-  --stage-in-progress: #e0af68;
-  --stage-in-review: #ff9e64;
-  --stage-done: #9ece6a;
-  --stage-ready: #ff7eb6;
+  --t-spike: #2ac3de;
+  --refinement-idea: #8f97b3;
+  --refinement-brainstormed: #7dcfff;
+  --refinement-understood: #73daca;
+  --refinement-planned: #bb9af7;
+  --refinement-ready: #ff7eb6;
   --bg-hover: #292e42;
   --rim: #3b4261;
   --area-1: #7dcfff;
@@ -76,7 +73,7 @@
 }
 
 @media (prefers-color-scheme: light) {
-  /* "Overcast": every status, priority, type and stage colour is >= 4.5:1 on --bg. */
+  /* "Overcast": every status, priority, type and refinement colour is >= 4.5:1 on --bg. */
   :root {
     --bg: #eceef4;
     --bg-2: #fafbfd;
@@ -104,15 +101,12 @@
     --t-chore: #646b86;
     --t-idea: #9c5e09;
     --t-epic: #7b4fd1;
-    --stage-idea: #545b76;
-    --stage-backlog: #474f6b;
-    --stage-brainstormed: #0b5f91;
-    --stage-understood: #086456;
-    --stage-planned: #6a3fc0;
-    --stage-in-progress: #824d06;
-    --stage-in-review: #99430c;
-    --stage-done: #26681b;
-    --stage-ready: #a31f63;
+    --t-spike: #0b6e84;
+    --refinement-idea: #545b76;
+    --refinement-brainstormed: #0b5f91;
+    --refinement-understood: #086456;
+    --refinement-planned: #6a3fc0;
+    --refinement-ready: #a31f63;
     --area-1: #0b5f91;
     --area-2: #6a3fc0;
     --area-3: #086456;
@@ -374,7 +368,7 @@ input[type="text"]:hover {
 .tag,
 .chip,
 .type-chip,
-.stage-chip,
+.refinement-chip,
 .prio-chip {
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
@@ -428,37 +422,28 @@ input[type="text"]:hover {
 .type-chip.t-epic {
   --chip: var(--t-epic);
 }
-.stage-chip {
+.type-chip.t-spike {
+  --chip: var(--t-spike);
+}
+.refinement-chip {
   --chip: var(--st, var(--muted));
 }
 .st-idea {
-  --st: var(--stage-idea);
-}
-.st-backlog {
-  --st: var(--stage-backlog);
+  --st: var(--refinement-idea);
 }
 .st-brainstormed {
-  --st: var(--stage-brainstormed);
+  --st: var(--refinement-brainstormed);
 }
 .st-understood {
-  --st: var(--stage-understood);
+  --st: var(--refinement-understood);
 }
 .st-planned {
-  --st: var(--stage-planned);
-}
-.st-in_progress {
-  --st: var(--stage-in-progress);
-}
-.st-in_review {
-  --st: var(--stage-in-review);
-}
-.st-done {
-  --st: var(--stage-done);
+  --st: var(--refinement-planned);
 }
 .st-ready {
-  --st: var(--stage-ready);
+  --st: var(--refinement-ready);
 }
-.stage-dot {
+.refinement-dot {
   display: inline-block;
   width: 0.7rem;
   height: 0.7rem;

@@ -90,32 +90,20 @@
 .column[data-group="status"][data-key="dropped"] {
   --col-accent: var(--dropped);
 }
-.column[data-group="stage"][data-key="idea"] {
-  --col-accent: var(--stage-idea);
+.column[data-group="refinement"][data-key="idea"] {
+  --col-accent: var(--refinement-idea);
 }
-.column[data-group="stage"][data-key="backlog"] {
-  --col-accent: var(--stage-backlog);
+.column[data-group="refinement"][data-key="brainstormed"] {
+  --col-accent: var(--refinement-brainstormed);
 }
-.column[data-group="stage"][data-key="brainstormed"] {
-  --col-accent: var(--stage-brainstormed);
+.column[data-group="refinement"][data-key="understood"] {
+  --col-accent: var(--refinement-understood);
 }
-.column[data-group="stage"][data-key="understood"] {
-  --col-accent: var(--stage-understood);
+.column[data-group="refinement"][data-key="planned"] {
+  --col-accent: var(--refinement-planned);
 }
-.column[data-group="stage"][data-key="planned"] {
-  --col-accent: var(--stage-planned);
-}
-.column[data-group="stage"][data-key="in_progress"] {
-  --col-accent: var(--stage-in-progress);
-}
-.column[data-group="stage"][data-key="in_review"] {
-  --col-accent: var(--stage-in-review);
-}
-.column[data-group="stage"][data-key="ready"] {
-  --col-accent: var(--stage-ready);
-}
-.column[data-group="stage"][data-key="done"] {
-  --col-accent: var(--stage-done);
+.column[data-group="refinement"][data-key="ready"] {
+  --col-accent: var(--refinement-ready);
 }
 .column h2 {
   margin: 0;

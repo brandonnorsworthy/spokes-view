@@ -1,4 +1,4 @@
-import type { NodeType, Refinement, Stage, StageValue, Status, ViewNode } from "./types";
+import type { NodeType, Refinement, Status, ViewNode } from "./types";
 
 export const STATUS_LABEL: Record<Status, string> = {
   open: "open",
@@ -8,20 +8,9 @@ export const STATUS_LABEL: Record<Status, string> = {
   dropped: "dropped",
 };
 
-export const NODE_TYPES: readonly NodeType[] = ["bug", "feature", "chore", "idea", "epic"];
+export const NODE_TYPES: readonly NodeType[] = ["bug", "feature", "chore", "idea", "epic", "spike"];
 
-export const STAGES: readonly Stage[] = [
-  "idea",
-  "backlog",
-  "brainstormed",
-  "understood",
-  "planned",
-  "in_progress",
-  "in_review",
-  "done",
-];
-
-/** The refinement set of an upgraded server, in workflow order. */
+/** How ready a node is to start, in workflow order. */
 export const REFINEMENTS: readonly Refinement[] = [
   "idea",
   "brainstormed",
@@ -36,17 +25,14 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   chore: "chore",
   idea: "idea",
   epic: "epic",
+  spike: "spike",
 };
 
-export const STAGE_LABEL: Record<StageValue, string> = {
+export const REFINEMENT_LABEL: Record<Refinement, string> = {
   idea: "idea",
-  backlog: "backlog",
   brainstormed: "brainstormed",
   understood: "understood",
   planned: "planned",
-  in_progress: "in progress",
-  in_review: "in review",
-  done: "done",
   ready: "Ready",
 };
 
@@ -55,19 +41,14 @@ export function typeOf(n: ViewNode): NodeType | null {
   return NODE_TYPES.find((t) => t === n.type) ?? null;
 }
 
-/**
- * The node's stage-or-refinement: `refinement` when that key is present on the node (an
- * upgraded server), else `stage`. `null` when missing, unset or unknown.
- */
-export function stageOf(n: ViewNode): StageValue | null {
-  const raw = "refinement" in n ? n.refinement : n.stage;
-  const known: readonly StageValue[] = "refinement" in n ? REFINEMENTS : STAGES;
-  return known.find((s) => s === raw) ?? null;
+/** The node's refinement; `null` when missing, unset or a value this app does not know. */
+export function refinementOf(n: ViewNode): Refinement | null {
+  return REFINEMENTS.find((r) => r === n.refinement) ?? null;
 }
 
-/** The stage columns and filter options for this data: refinements once any node has the key. */
-export function stageSetFor(nodes: readonly ViewNode[]): readonly StageValue[] {
-  return nodes.some((n) => "refinement" in n) ? REFINEMENTS : STAGES;
+/** A task labelled as an epic, which the views draw so it stands out. Areas never are. */
+export function isEpic(n: ViewNode): boolean {
+  return n.kind === "task" && typeOf(n) === "epic";
 }
 
 export function spokeId(id: number): string {

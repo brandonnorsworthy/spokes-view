@@ -4,14 +4,13 @@ import {
   formatDate,
   formatInstant,
   markers,
+  refinementOf,
   spokeId,
-  stageOf,
-  STAGE_LABEL,
   STATUS_LABEL,
   typeOf,
 } from "./format";
 import type { NodeResponse, ViewNode } from "./types";
-import { StageChip, TypeChip } from "./TypeStageChips";
+import { RefinementChip, TypeChip } from "./TypeRefinementChips";
 import { ViewLinks } from "./ViewLinks";
 
 /** Event details carry UTC instants (e.g. a lease end); show them in the server's zone. */
@@ -131,9 +130,7 @@ export function NodeDetails(props: DetailsProps): ReactElement {
   const at = (iso: string) => formatInstant(iso, tz);
   const due = n ? dueState(n, day) : null;
   const type = n ? typeOf(n) : null;
-  const stage = n ? stageOf(n) : null;
-  const showStage =
-    stage !== null && n !== undefined && STAGE_LABEL[stage] !== STATUS_LABEL[n.status];
+  const refinement = n ? refinementOf(n) : null;
   const progress = n ? branchProgress(n, kids) : null;
   const nextKid = kids.find((k) => k.is_next);
   const shown = kids.slice(0, MAX_CHILDREN);
@@ -210,7 +207,7 @@ export function NodeDetails(props: DetailsProps): ReactElement {
             <span className="mono">{spokeId(n.id)}</span>
             <span className={`chip status-chip s-${n.status}`}>{STATUS_LABEL[n.status]}</span>
             {type !== null && <TypeChip type={type} />}
-            {stage !== null && showStage && <StageChip stage={stage} />}
+            {refinement !== null && <RefinementChip refinement={refinement} />}
             {n.effective_priority !== null && (
               <span
                 className={`chip prio-chip p${n.effective_priority}`}

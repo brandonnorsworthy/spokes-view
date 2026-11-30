@@ -13,16 +13,17 @@ import { backlogUrl } from "./backlog";
 import { clock, markers, spokeId, typeOf } from "./format";
 import {
   buildBoard,
-  GROUP_PARAM,
   kanbanUrl,
   type Card,
   type Column,
   type Grouping,
   groupingFrom,
+  withGrouping,
 } from "./kanban";
 import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
-import { TypeChip } from "./TypeStageChips";
+import { replaceQuery } from "./urlState";
+import { TypeChip } from "./TypeRefinementChips";
 import { ROOT_ID } from "./treeStore";
 import type { TreeResponse, ViewNode } from "./types";
 import { useAreas } from "./useAreas";
@@ -35,7 +36,7 @@ interface Props {
 
 const GROUPS: readonly { value: Grouping; label: string }[] = [
   { value: "status", label: "Status" },
-  { value: "stage", label: "Stage" },
+  { value: "refinement", label: "Refinement" },
 ];
 
 /** The depth-1 ancestor (area) of `id` in the slice, falling back on the slice's own path. */
@@ -52,7 +53,7 @@ function areaIdOf(data: TreeResponse, byId: Map<number, ViewNode>, id: number): 
   return [...chain, data.root][1] ?? null;
 }
 
-/** A kanban board of every node beneath `rootId`, one column per status or stage. */
+/** A kanban board of every node beneath `rootId`, one column per status or refinement. */
 export function KanbanApp({ server, rootId }: Props): ReactElement {
   const {
     includeClosed,
@@ -75,11 +76,12 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   const [group, setGroup] = useState<Grouping>(() => groupingFrom(window.location.search));
   const changeGroup = (next: Grouping): void => {
     setGroup(next);
-    const url = new URL(window.location.href);
-    if (next === "stage") url.searchParams.set(GROUP_PARAM, "stage");
-    else url.searchParams.delete(GROUP_PARAM);
-    window.history.replaceState(window.history.state, "", url);
+    replaceQuery((p) => withGrouping(p, next));
   };
+  // An old `group=stage` link is rewritten as `group=refinement`.
+  useEffect(() => {
+    replaceQuery((p) => withGrouping(p, groupingFrom(window.location.search)));
+  }, []);
 
   const nodesById = useMemo(() => new Map(data?.nodes.map((n) => [n.id, n])), [data]);
   const kidsOf = useMemo(() => {

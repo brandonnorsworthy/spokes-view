@@ -122,13 +122,14 @@ describe("DetailPanel", () => {
     }
   });
 
-  it("hides the stage chip when it repeats the status", () => {
-    const same = node({ ...parent, stage: "in_progress" });
-    const dup = render({ detail: detailOf(same) });
-    expect(dup).toContain("status-chip");
-    expect(dup).not.toContain("stage-chip");
-    const differs = render({ detail: detailOf(node({ ...parent, stage: "planned" })) });
-    expect(differs).toContain(">planned<");
+  it("shows the refinement chip only when the node has one", () => {
+    const none = render({ detail: detailOf(node({ ...parent, refinement: null })) });
+    expect(none).toContain("status-chip");
+    expect(none).not.toContain("refinement-chip");
+    const ready = render({ detail: detailOf(node({ ...parent, refinement: "ready" })) });
+    expect(ready).toContain("refinement-chip");
+    expect(ready).toContain(">Ready<");
+    expect(ready).toContain('title="Refinement: Ready"');
   });
 
   it("offers Show in tree when there is no focus handler", () => {

@@ -56,7 +56,11 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
   const generation = useRef(0);
 
   const query = useCallback(
-    (closed: boolean): TreeQuery => ({ root: rootId, depth: SUBTREE_DEPTH, includeClosed: closed }),
+    (closed: boolean): TreeQuery => ({
+      root: rootId,
+      depth: SUBTREE_DEPTH,
+      show: { done: closed, dropped: closed },
+    }),
     [rootId],
   );
 
@@ -83,7 +87,12 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
     async (id: number, etag: string | null) => {
       if (!server) return;
       try {
-        const r = await fetchNode(server, id, includeClosed, etag);
+        const r = await fetchNode(
+          server,
+          id,
+          { done: includeClosed, dropped: includeClosed },
+          etag,
+        );
         if (detailRef.current?.id !== id) return;
         if (r.data) setDetail({ id, data: r.data, etag: r.etag, error: null, loading: false });
       } catch (e) {

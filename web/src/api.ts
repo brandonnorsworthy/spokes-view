@@ -1,4 +1,13 @@
-import type { ErrorCode, NodeResponse, ServerEntry, TreeResponse } from "./types";
+import type {
+  ErrorCode,
+  HistoryResponse,
+  NodeResponse,
+  SearchResponse,
+  ServerEntry,
+  Shown,
+  TrackedResponse,
+  TreeResponse,
+} from "./types";
 
 /** An error from the backend (or the network), with the backend's error code. */
 export class ApiError extends Error {
@@ -23,6 +32,9 @@ const KNOWN_CODES: readonly ErrorCode[] = [
   "not_found",
   "unreachable",
   "too_old",
+  "history_unsupported",
+  "search_unsupported",
+  "tracked_unsupported",
   "upstream_error",
 ];
 
@@ -62,6 +74,11 @@ async function getJson<T>(
 
 const enc = encodeURIComponent;
 
+/** `include_closed` is the done nodes, `include_dropped` the dropped ones (Spokes 0.6.0+). */
+export function showParams(show: Shown): string {
+  return `include_closed=${String(show.done)}&include_dropped=${String(show.dropped)}`;
+}
+
 export async function listServers(): Promise<ServerEntry[]> {
   const r = await getJson<{ servers: ServerEntry[] }>("/api/servers", null);
   return r.data?.servers ?? [];
@@ -70,11 +87,11 @@ export async function listServers(): Promise<ServerEntry[]> {
 export interface TreeQuery {
   root: number;
   depth: number;
-  includeClosed: boolean;
+  show: Shown;
 }
 
 export function treeUrl(server: string, q: TreeQuery): string {
-  return `/api/servers/${enc(server)}/tree?root=${q.root}&depth=${q.depth}&include_closed=${q.includeClosed}`;
+  return `/api/servers/${enc(server)}/tree?root=${q.root}&depth=${q.depth}&${showParams(q.show)}`;
 }
 
 export function fetchTree(
@@ -89,13 +106,64 @@ export function fetchTree(
 export function fetchNode(
   server: string,
   id: number,
-  includeClosed: boolean,
+  show: Shown,
   etag: string | null,
   signal?: AbortSignal,
 ): Promise<Fetched<NodeResponse>> {
   return getJson<NodeResponse>(
-    `/api/servers/${enc(server)}/nodes/${id}?include_closed=${includeClosed}`,
+    `/api/servers/${enc(server)}/nodes/${id}?${showParams(show)}`,
     etag,
     signal,
   );
+}
+
+/** A subtree's whole history (Spokes 0.4.0+), for replay. */
+export async function fetchHistory(
+  server: string,
+  root: number,
+  signal?: AbortSignal,
+): Promise<HistoryResponse> {
+  const r = await getJson<HistoryResponse>(
+    `/api/servers/${enc(server)}/history?root=${String(root)}`,
+    null,
+    signal,
+  );
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return r.data;
+}
+
+/** The nodes marked tracked through MCP, with progress (Spokes 0.15.0+). */
+export function fetchTracked(
+  server: string,
+  etag: string | null,
+  signal?: AbortSignal,
+): Promise<Fetched<TrackedResponse>> {
+  return getJson<TrackedResponse>(`/api/servers/${enc(server)}/tracked`, etag, signal);
+}
+
+/** Ranked matches for `query` (Spokes 0.5.0+): typos, aliases and notes count. */
+export async function fetchSearch(
+  server: string,
+  query: string,
+  show: Shown,
+  limit: number,
+  signal?: AbortSignal,
+  /** Page start; sent only when above 0, so an older Spokes never sees it. */
+  offset = 0,
+): Promise<SearchResponse> {
+  const r = await getJson<SearchResponse>(
+    `/api/servers/${enc(server)}/search?q=${enc(query)}&limit=${String(limit)}${offset > 0 ? `&offset=${String(offset)}` : ""}&${showParams(show)}`,
+    null,
+    signal,
+  );
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return r.data;
+}
+
+/** True when a Spokes version string is at least `major.minor`. */
+export function versionAtLeast(version: string | null, major: number, minor: number): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(version ?? "");
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a > major || (a === major && b >= minor);
 }

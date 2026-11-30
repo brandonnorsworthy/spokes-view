@@ -1,23 +1,16 @@
 // Shapes of the Spokes read-only API (spokes `src/store/view.rs`, passed through by the
 // spokes-view backend unchanged) and of the backend's own server list and errors.
 
+/** Which closed nodes the page shows; open nodes always show. */
+export interface Shown {
+  done: boolean;
+  dropped: boolean;
+}
+
 export type Status = "open" | "in_progress" | "waiting" | "done" | "dropped";
 export type Kind = "area" | "task";
-export type NodeType = "bug" | "feature" | "chore" | "idea" | "epic";
-export type Stage =
-  | "idea"
-  | "backlog"
-  | "brainstormed"
-  | "understood"
-  | "planned"
-  | "in_progress"
-  | "in_review"
-  | "done";
-
-/** Spokes 0.x servers after the upgrade send `refinement` instead of `stage`. */
+export type NodeType = "bug" | "feature" | "chore" | "idea" | "epic" | "spike";
 export type Refinement = "idea" | "brainstormed" | "understood" | "planned" | "ready";
-/** What a node's stage column can hold: an old `stage` or a new `refinement`. */
-export type StageValue = Stage | Refinement;
 
 export interface Crumb {
   id: number;
@@ -33,8 +26,8 @@ export interface ViewNode {
   status: Status;
   /** Absent on servers older than Spokes 0.4.0. */
   type?: NodeType | null;
-  stage?: Stage | null;
-  /** Replaces `stage` on upgraded servers; the key is absent on older ones. */
+  /** Spokes 0.15.0+: marked tracked through MCP (listed on the Tracked page). */
+  tracked?: boolean;
   refinement?: Refinement | null;
   priority: number | null;
   effective_priority: number | null;
@@ -89,8 +82,66 @@ export interface SpokeEvent {
 
 export interface NodeResponse extends Meta {
   path: Crumb[];
-  node: ViewNode & { notes: string | null };
+  node: ViewNode & { notes: string | null; source?: string | null };
   events: SpokeEvent[];
+}
+
+export interface HistoryEvent extends SpokeEvent {
+  node: number;
+  from_parent: number | null;
+  to_parent: number | null;
+  from_status: string | null;
+  to_status: string | null;
+}
+
+/** Spokes 0.4.0+ `/api/history`: a subtree (closed nodes included) and its events. */
+export interface HistoryResponse extends Meta {
+  root: number;
+  path: Crumb[];
+  node_limit: number;
+  event_limit: number;
+  truncated: boolean;
+  nodes: ViewNode[];
+  events: HistoryEvent[];
+}
+
+/** One match from Spokes 0.5.0+ `/api/search`. */
+export interface SearchHit {
+  id: number;
+  title: string;
+  kind: Kind;
+  status: Status;
+  effective_priority: number | null;
+  focus: number | null;
+  /** Ancestors from the root down (the root included, the node itself not). */
+  path: Crumb[];
+  /** Why it matched when the title did not: `alias "nas"` or `in notes`. */
+  via: string | null;
+  /** Spokes 0.11.0+: the node's ID was typed (958, SPOKE-958). */
+  id_match?: boolean;
+  /** Spokes 0.11.0+: the keywords this hit matched, a subset of `keywords`. */
+  matched?: string[];
+  /** Spokes 0.11.0+: the "Show done" / "Show dropped" boxes needed to draw this node. */
+  hidden_by?: Array<"done" | "dropped">;
+}
+
+/** Spokes 0.5.0+ `/api/search`: the `search` tool's ranked matches as data. */
+export interface SearchResponse extends Meta {
+  query: string;
+  scope: number;
+  include_closed: boolean;
+  include_dropped: boolean;
+  keywords: string[];
+  /** Matches found, before the limit. */
+  total: number;
+  hidden_closed: number;
+  /** Spokes 0.14.0+: where this page starts. Absent on an older Spokes (no paging). */
+  offset?: number;
+  /** Spokes 0.13.0+: the match mode used. */
+  match?: "best" | "any" | "all";
+  /** Spokes 0.13.0+: weaker matches Spokes left out (not in `total`). */
+  weaker_hidden?: number;
+  results: SearchHit[];
 }
 
 export type ServerStatus = "ok" | "unreachable" | "too_old" | "error";
@@ -108,5 +159,25 @@ export type ErrorCode =
   | "not_found"
   | "unreachable"
   | "too_old"
+  | "history_unsupported"
+  | "search_unsupported"
+  | "tracked_unsupported"
   | "upstream_error"
   | "network";
+
+/** One node in Spokes 0.15.0's `/api/tracked`: a node marked tracked through MCP. */
+export interface TrackedEntry {
+  node: ViewNode;
+  /** Ancestors from the root down (the root included, the node itself not). */
+  path: Crumb[];
+  /** Its descendant tasks (areas and dropped ones left out). */
+  progress: { done: number; in_progress: number; total: number };
+  tracked_at: string;
+}
+
+export interface TrackedResponse {
+  time_zone: string;
+  today: string;
+  /** Newest tracked first. */
+  nodes: TrackedEntry[];
+}

@@ -2,17 +2,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const STAGES = [
-  "idea",
-  "backlog",
-  "brainstormed",
-  "understood",
-  "planned",
-  "in-progress",
-  "in-review",
-  "done",
-  "ready",
-];
+const REFINEMENTS = ["idea", "brainstormed", "understood", "planned", "ready"];
+const TYPES = ["bug", "feature", "chore", "idea", "epic", "spike"];
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const lightStart = css.indexOf("@media (prefers-color-scheme: light)");
@@ -57,13 +48,13 @@ function tint([fr, fg, fb]: Rgb, [br, bg, bb]: Rgb, amount: number): Rgb {
   return [mix(fr, br), mix(fg, bg), mix(fb, bb)];
 }
 
-describe("stage palette", () => {
+describe("refinement palette", () => {
   for (const [theme, block] of Object.entries(themes)) {
     describe(theme, () => {
-      for (const stage of STAGES) {
-        it(`${stage} is defined and readable (>= 4.5:1)`, () => {
+      for (const refinement of REFINEMENTS) {
+        it(`${refinement} is defined and readable (>= 4.5:1)`, () => {
           const bg = rgb(variable(block, "bg"));
-          const fg = rgb(variable(block, `stage-${stage}`));
+          const fg = rgb(variable(block, `refinement-${refinement}`));
           expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
           expect(contrast(fg, tint(fg, bg, 0.16))).toBeGreaterThanOrEqual(4.5);
         });
@@ -71,9 +62,27 @@ describe("stage palette", () => {
     });
   }
 
-  it("uses 9 distinct dark colours", () => {
-    const values = STAGES.map((s) => variable(themes.dark ?? "", `stage-${s}`));
-    expect(new Set(values).size).toBe(9);
+  it("uses 5 distinct dark colours", () => {
+    const values = REFINEMENTS.map((s) => variable(themes.dark ?? "", `refinement-${s}`));
+    expect(new Set(values).size).toBe(5);
+  });
+});
+
+describe("type palette", () => {
+  for (const [theme, block] of Object.entries(themes)) {
+    describe(theme, () => {
+      for (const type of TYPES) {
+        it(`--t-${type} is defined and readable on --bg (>= 4.5:1)`, () => {
+          const ratio = contrast(rgb(variable(block, `t-${type}`)), rgb(variable(block, "bg")));
+          expect(ratio).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    });
+  }
+
+  it("uses 6 distinct dark colours", () => {
+    const values = TYPES.map((t) => variable(themes.dark ?? "", `t-${t}`));
+    expect(new Set(values).size).toBe(6);
   });
 });
 

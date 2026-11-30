@@ -23,8 +23,8 @@ import {
   markers,
   NODE_TYPES,
   spokeId,
-  STAGE_LABEL,
-  stageSetFor,
+  REFINEMENT_LABEL,
+  REFINEMENTS,
   STATUS_LABEL,
   TYPE_LABEL,
   clock,
@@ -36,7 +36,7 @@ import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import { ROOT_ID } from "./treeStore";
 import type { ViewNode } from "./types";
-import { TypeStageChips } from "./TypeStageChips";
+import { TypeRefinementChips } from "./TypeRefinementChips";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
 
@@ -252,20 +252,23 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
             </select>
           </label>
           <label className="filter">
-            <span className="sr-only">Stage</span>
+            <span className="sr-only">Refinement</span>
             <select
-              value={filter.stage}
+              value={filter.refinement}
               onChange={(e) =>
-                setFilter((f) => ({ ...f, stage: e.target.value as RowFilter["stage"] }))
+                setFilter((f) => ({
+                  ...f,
+                  refinement: e.target.value as RowFilter["refinement"],
+                }))
               }
             >
-              <option value="any">Any stage</option>
-              {stageSetFor(data?.nodes ?? []).map((st) => (
-                <option key={st} value={st}>
-                  {STAGE_LABEL[st]}
+              <option value="any">Any refinement</option>
+              {REFINEMENTS.map((r) => (
+                <option key={r} value={r}>
+                  {REFINEMENT_LABEL[r]}
                 </option>
               ))}
-              <option value="none">No stage</option>
+              <option value="none">No refinement</option>
             </select>
           </label>
           <span className="toolbar-gap" />
@@ -400,7 +403,7 @@ function BacklogRow({
         <span className="row-meta">
           <span className="mono">{spokeId(n.id)}</span>
           {n.kind === "area" && <span className="chip">area</span>}
-          <TypeStageChips node={n} />
+          <TypeRefinementChips node={n} />
           {prio !== null && (
             <span className={`chip prio-chip p${prio}`} title={`Priority ${prio}`}>
               P{prio}

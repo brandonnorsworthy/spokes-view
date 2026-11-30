@@ -202,7 +202,7 @@ export function App(): ReactElement {
       const rootQuery: TreeQuery = {
         root: ROOT_ID,
         depth: whole ? EXPAND_ALL_DEPTH : FIRST_DEPTH,
-        includeClosed: closed,
+        show: { done: closed, dropped: closed },
       };
       const first = await fetchTree(name, rootQuery, null, ctl.signal);
       if (gen !== generation.current || !first.data) return;
@@ -211,7 +211,7 @@ export function App(): ReactElement {
       // The whole tree already holds them.
       const branches = whole
         ? []
-        : previous.slice(1).map((s) => ({ ...s.q, includeClosed: closed }));
+        : previous.slice(1).map((s) => ({ ...s.q, show: { done: closed, dropped: closed } }));
       const got = await pool(
         branches.map((q) => async () => {
           try {
@@ -311,7 +311,7 @@ export function App(): ReactElement {
     async (name: string, id: number, closed: boolean, etag: string | null) => {
       const gen = generation.current;
       try {
-        const r = await fetchNode(name, id, closed, etag);
+        const r = await fetchNode(name, id, { done: closed, dropped: closed }, etag);
         if (gen !== generation.current || detailRef.current?.id !== id) return;
         if (r.data) setDetail({ id, data: r.data, etag: r.etag, error: null, loading: false });
       } catch (e) {
@@ -372,7 +372,11 @@ export function App(): ReactElement {
       if (loading.has(id)) return;
       const gen = generation.current;
       setLoading((l) => new Set(l).add(id));
-      const q = { root: id, depth: BRANCH_DEPTH, includeClosed };
+      const q = {
+        root: id,
+        depth: BRANCH_DEPTH,
+        show: { done: includeClosed, dropped: includeClosed },
+      };
       try {
         const r = await fetchTree(server, q, null);
         if (gen !== generation.current || !r.data) return;
@@ -405,7 +409,12 @@ export function App(): ReactElement {
       const gen = generation.current;
       setRefreshError(null);
       try {
-        const found = await fetchNode(server, id, includeClosed, null);
+        const found = await fetchNode(
+          server,
+          id,
+          { done: includeClosed, dropped: includeClosed },
+          null,
+        );
         if (gen !== generation.current || !found.data) return;
         const path = found.data.path.map((c) => c.id);
         let work = slicesRef.current;
@@ -414,7 +423,11 @@ export function App(): ReactElement {
         while (!have.nodes.has(id)) {
           const from = [...path].reverse().find((a) => have.nodes.has(a));
           if (from === undefined) throw new Error("its branch is not in this tree");
-          const q = { root: from, depth: BRANCH_DEPTH, includeClosed };
+          const q = {
+            root: from,
+            depth: BRANCH_DEPTH,
+            show: { done: includeClosed, dropped: includeClosed },
+          };
           const r = await fetchTree(server, q, null);
           if (gen !== generation.current) return;
           if (!r.data) throw new Error(`${spokeId(from)} did not load`);
@@ -457,7 +470,11 @@ export function App(): ReactElement {
         const batch = plan.pending.slice(0, 8);
         const got = await pool(
           batch.map((id) => async () => {
-            const q = { root: id, depth: EXPAND_ALL_DEPTH, includeClosed };
+            const q = {
+              root: id,
+              depth: EXPAND_ALL_DEPTH,
+              show: { done: includeClosed, dropped: includeClosed },
+            };
             const r = await fetchTree(server, q, null);
             return r.data ? { q, etag: r.etag, data: r.data } : null;
           }),

@@ -17,7 +17,12 @@ export function useAreas(server: string | null): AreaEntry[] {
   useEffect(() => {
     if (!server) return;
     const ctl = new AbortController();
-    fetchTree(server, { root: ROOT_ID, depth: 1, includeClosed: false }, null, ctl.signal)
+    fetchTree(
+      server,
+      { root: ROOT_ID, depth: 1, show: { done: false, dropped: false } },
+      null,
+      ctl.signal,
+    )
       .then((r) => {
         if (!r.data) return;
         const kids = r.data.nodes.filter((n) => n.parent === ROOT_ID && n.kind === "area");
