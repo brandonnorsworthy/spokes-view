@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STAGES } from "./format";
+import { REFINEMENTS, STAGES } from "./format";
 import { buildBoard, columnsFor, groupingFrom, kanbanRootFrom, kanbanUrl } from "./kanban";
 import type { TreeResponse, ViewNode } from "./types";
 
@@ -156,5 +156,29 @@ describe("buildBoard by stage", () => {
     expect(ids("planned")).toEqual([3]);
     expect(ids("done")).toEqual([4]);
     expect(ids("none")).toEqual([5, 6]);
+  });
+});
+
+describe("buildBoard by refinement", () => {
+  const tree = slice(1, [
+    node(1, null),
+    node(2, 1, { refinement: "idea" }),
+    node(3, 1, { refinement: "ready" }),
+    node(4, 1, { refinement: null }),
+    node(5, 1, { refinement: "bogus" as never }),
+  ]);
+
+  it("has the refinement columns in order, then No stage", () => {
+    const cols = buildBoard(tree, false, "stage");
+    expect(cols.map((c) => c.key)).toEqual([...REFINEMENTS, "none"]);
+    expect(cols.find((c) => c.key === "ready")?.label).toBe("Ready");
+  });
+
+  it("puts each node in its column and the rest in No stage", () => {
+    const cols = buildBoard(tree, false, "stage");
+    const ids = (k: string) => cols.find((c) => c.key === k)?.cards.map((c) => c.node.id) ?? [];
+    expect(ids("idea")).toEqual([2]);
+    expect(ids("ready")).toEqual([3]);
+    expect(ids("none")).toEqual([4, 5]);
   });
 });

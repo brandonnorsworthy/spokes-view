@@ -1,4 +1,4 @@
-import type { NodeType, Stage, Status, ViewNode } from "./types";
+import type { NodeType, Refinement, Stage, StageValue, Status, ViewNode } from "./types";
 
 export const STATUS_LABEL: Record<Status, string> = {
   open: "open",
@@ -21,6 +21,15 @@ export const STAGES: readonly Stage[] = [
   "done",
 ];
 
+/** The refinement set of an upgraded server, in workflow order. */
+export const REFINEMENTS: readonly Refinement[] = [
+  "idea",
+  "brainstormed",
+  "understood",
+  "planned",
+  "ready",
+];
+
 export const TYPE_LABEL: Record<NodeType, string> = {
   bug: "bug",
   feature: "feature",
@@ -29,7 +38,7 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   epic: "epic",
 };
 
-export const STAGE_LABEL: Record<Stage, string> = {
+export const STAGE_LABEL: Record<StageValue, string> = {
   idea: "idea",
   backlog: "backlog",
   brainstormed: "brainstormed",
@@ -38,6 +47,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
   in_progress: "in progress",
   in_review: "in review",
   done: "done",
+  ready: "Ready",
 };
 
 /** The node's type; `null` when missing (pre-0.4.0 server), unset or a value this app does not know. */
@@ -45,9 +55,19 @@ export function typeOf(n: ViewNode): NodeType | null {
   return NODE_TYPES.find((t) => t === n.type) ?? null;
 }
 
-/** The node's stage; `null` when missing, unset or unknown. */
-export function stageOf(n: ViewNode): Stage | null {
-  return STAGES.find((s) => s === n.stage) ?? null;
+/**
+ * The node's stage-or-refinement: `refinement` when that key is present on the node (an
+ * upgraded server), else `stage`. `null` when missing, unset or unknown.
+ */
+export function stageOf(n: ViewNode): StageValue | null {
+  const raw = "refinement" in n ? n.refinement : n.stage;
+  const known: readonly StageValue[] = "refinement" in n ? REFINEMENTS : STAGES;
+  return known.find((s) => s === raw) ?? null;
+}
+
+/** The stage columns and filter options for this data: refinements once any node has the key. */
+export function stageSetFor(nodes: readonly ViewNode[]): readonly StageValue[] {
+  return nodes.some((n) => "refinement" in n) ? REFINEMENTS : STAGES;
 }
 
 export function spokeId(id: number): string {

@@ -111,6 +111,9 @@
 .column[data-group="stage"][data-key="in_review"] {
   --col-accent: var(--stage-in-review);
 }
+.column[data-group="stage"][data-key="ready"] {
+  --col-accent: var(--stage-ready);
+}
 .column[data-group="stage"][data-key="done"] {
   --col-accent: var(--stage-done);
 }

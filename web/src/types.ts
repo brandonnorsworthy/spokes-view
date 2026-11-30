@@ -14,6 +14,11 @@ export type Stage =
   | "in_review"
   | "done";
 
+/** Spokes 0.x servers after the upgrade send `refinement` instead of `stage`. */
+export type Refinement = "idea" | "brainstormed" | "understood" | "planned" | "ready";
+/** What a node's stage column can hold: an old `stage` or a new `refinement`. */
+export type StageValue = Stage | Refinement;
+
 export interface Crumb {
   id: number;
   title: string;
@@ -29,6 +34,8 @@ export interface ViewNode {
   /** Absent on servers older than Spokes 0.4.0. */
   type?: NodeType | null;
   stage?: Stage | null;
+  /** Replaces `stage` on upgraded servers; the key is absent on older ones. */
+  refinement?: Refinement | null;
   priority: number | null;
   effective_priority: number | null;
   focus: number | null;

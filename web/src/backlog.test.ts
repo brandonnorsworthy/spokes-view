@@ -157,6 +157,18 @@ describe("visibleRows", () => {
       expect(ids({ ...NO_FILTER, type: "feature" })).toEqual([2, 3]);
     });
 
+    it("filters by refinement on an upgraded server", () => {
+      const nodes = [
+        node(1, null),
+        node(2, 1, { refinement: "ready" }),
+        node(3, 1, { refinement: null }),
+      ];
+      const keep = (f: RowFilter) => matches(nodes[1] as ViewNode, f);
+      expect(keep({ ...NO_FILTER, stage: "ready" })).toBe(true);
+      expect(keep({ ...NO_FILTER, stage: "planned" })).toBe(false);
+      expect(matches(nodes[2] as ViewNode, { ...NO_FILTER, stage: "none" })).toBe(true);
+    });
+
     it("filters by stage only", () => {
       expect(ids({ ...NO_FILTER, stage: "planned" })).toEqual([2, 3]);
       expect(ids({ ...NO_FILTER, stage: "in_progress" })).toEqual([2]);

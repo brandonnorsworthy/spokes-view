@@ -24,7 +24,7 @@ import {
   NODE_TYPES,
   spokeId,
   STAGE_LABEL,
-  STAGES,
+  stageSetFor,
   STATUS_LABEL,
   TYPE_LABEL,
   clock,
@@ -260,7 +260,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
               }
             >
               <option value="any">Any stage</option>
-              {STAGES.map((st) => (
+              {stageSetFor(data?.nodes ?? []).map((st) => (
                 <option key={st} value={st}>
                   {STAGE_LABEL[st]}
                 </option>

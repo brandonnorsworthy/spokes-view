@@ -11,6 +11,7 @@ const STAGES = [
   "in-progress",
   "in-review",
   "done",
+  "ready",
 ];
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
@@ -70,9 +71,9 @@ describe("stage palette", () => {
     });
   }
 
-  it("uses 8 distinct dark colours", () => {
+  it("uses 9 distinct dark colours", () => {
     const values = STAGES.map((s) => variable(themes.dark ?? "", `stage-${s}`));
-    expect(new Set(values).size).toBe(8);
+    expect(new Set(values).size).toBe(9);
   });
 });
 

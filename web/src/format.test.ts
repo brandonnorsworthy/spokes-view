@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { localizeTimes } from "./DetailPanel";
-import { daysUntil, clip, formatInstant, typeOf, stageOf, STAGES } from "./format";
+import {
+  daysUntil,
+  clip,
+  formatInstant,
+  typeOf,
+  stageOf,
+  stageSetFor,
+  STAGES,
+  REFINEMENTS,
+  STAGE_LABEL,
+} from "./format";
 import type { ViewNode } from "./types";
 
 describe("format", () => {
@@ -32,6 +42,24 @@ describe("format", () => {
     expect(stageOf(n({ stage: null }))).toBeNull();
     expect(stageOf(n({}))).toBeNull();
     expect(stageOf(n({ stage: "shipped" }))).toBeNull();
+  });
+
+  it("reads refinement when the key is present, else stage", () => {
+    const n = (over: object) => over as ViewNode;
+    expect(stageOf(n({ refinement: "ready" }))).toBe("ready");
+    expect(stageOf(n({ refinement: "planned", stage: "done" }))).toBe("planned");
+    expect(stageOf(n({ refinement: null }))).toBeNull();
+    expect(stageOf(n({ refinement: null, stage: "done" }))).toBeNull();
+    expect(stageOf(n({ refinement: "backlog" }))).toBeNull();
+    expect(stageOf(n({ stage: "done" }))).toBe("done");
+    expect(STAGE_LABEL.ready).toBe("Ready");
+  });
+
+  it("picks the stage set from the data", () => {
+    const n = (over: object) => over as ViewNode;
+    expect(stageSetFor([n({ stage: "idea" }), n({})])).toBe(STAGES);
+    expect(stageSetFor([n({ stage: "idea" }), n({ refinement: null })])).toBe(REFINEMENTS);
+    expect(REFINEMENTS).toEqual(["idea", "brainstormed", "understood", "planned", "ready"]);
   });
 
   it("lists the stages in workflow order", () => {

@@ -1,4 +1,4 @@
-import { STAGE_LABEL, STAGES, stageOf, STATUS_LABEL } from "./format";
+import { STAGE_LABEL, stageOf, stageSetFor, STATUS_LABEL } from "./format";
 import type { Crumb, Status, TreeResponse, ViewNode } from "./types";
 
 /** URL parameter that turns the page into a kanban board of one node's descendants. */
@@ -102,7 +102,11 @@ export function buildBoard(
   const columns: Column[] =
     group === "stage"
       ? [
-          ...STAGES.map((s) => ({ key: s, label: STAGE_LABEL[s], cards: [] as Card[] })),
+          ...stageSetFor(slice.nodes).map((s) => ({
+            key: s,
+            label: STAGE_LABEL[s],
+            cards: [] as Card[],
+          })),
           { key: "none", label: "No stage", cards: [] as Card[] },
         ]
       : columnsFor(includeClosed).map((s) => ({

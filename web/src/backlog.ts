@@ -1,6 +1,6 @@
 import { stageOf, typeOf } from "./format";
 import { compareNodes } from "./kanban";
-import type { NodeType, Stage, TreeResponse, ViewNode } from "./types";
+import type { NodeType, StageValue, TreeResponse, ViewNode } from "./types";
 
 /** URL parameter that turns the page into a backlog list of one node's descendants. */
 export const BACKLOG_PARAM = "backlog";
@@ -62,7 +62,7 @@ export function buildOutline(slice: TreeResponse): Row[] {
 export interface RowFilter {
   text: string;
   type: NodeType | "any" | "none";
-  stage: Stage | "any" | "none";
+  stage: StageValue | "any" | "none";
 }
 
 export const NO_FILTER: RowFilter = { text: "", type: "any", stage: "any" };

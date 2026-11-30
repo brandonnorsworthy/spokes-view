@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { TypeIcon } from "./TypeIcon";
 import { STAGE_LABEL, TYPE_LABEL, stageOf, typeOf } from "./format";
-import type { NodeType, Stage, ViewNode } from "./types";
+import type { NodeType, StageValue, ViewNode } from "./types";
 
 export function TypeChip({ type }: { type: NodeType }): ReactElement {
   return (
@@ -12,7 +12,7 @@ export function TypeChip({ type }: { type: NodeType }): ReactElement {
   );
 }
 
-export function StageChip({ stage }: { stage: Stage }): ReactElement {
+export function StageChip({ stage }: { stage: StageValue }): ReactElement {
   return (
     <span className={`chip stage-chip st-${stage}`} title={`Stage: ${STAGE_LABEL[stage]}`}>
       {STAGE_LABEL[stage]}

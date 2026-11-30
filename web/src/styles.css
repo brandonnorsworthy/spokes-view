@@ -35,6 +35,7 @@
   --stage-in-progress: #e0af68;
   --stage-in-review: #ff9e64;
   --stage-done: #9ece6a;
+  --stage-ready: #ff7eb6;
   --bg-hover: #292e42;
   --rim: #3b4261;
   --area-1: #7dcfff;
@@ -111,6 +112,7 @@
     --stage-in-progress: #824d06;
     --stage-in-review: #99430c;
     --stage-done: #26681b;
+    --stage-ready: #a31f63;
     --area-1: #0b5f91;
     --area-2: #6a3fc0;
     --area-3: #086456;
@@ -452,6 +454,9 @@ input[type="text"]:hover {
 }
 .st-done {
   --st: var(--stage-done);
+}
+.st-ready {
+  --st: var(--stage-ready);
 }
 .stage-dot {
   display: inline-block;
