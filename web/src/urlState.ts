@@ -39,6 +39,14 @@ export function withNext(params: URLSearchParams, next: boolean): void {
   else params.delete(NEXT_PARAM);
 }
 
+/** The tree page on `server`, carrying the current Show switches and "Only what's next". */
+export function treeUrl(server: string, show?: Shown, next?: boolean): string {
+  const q = new URLSearchParams({ server });
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
+  return `/?${q.toString()}`;
+}
+
 /** The backlog filter from a query string; anything invalid falls back to "any". */
 export function filterFrom(search: string): UrlFilter {
   const q = new URLSearchParams(search);

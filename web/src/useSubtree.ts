@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, fetchNode, fetchTree, type TreeQuery } from "./api";
 import type { DetailState } from "./DetailPanel";
-import { loadPrefs, savePrefs } from "./prefs";
-import type { TreeResponse } from "./types";
+import { initialView, persistView, type Prefs } from "./prefs";
+import type { Shown, TreeResponse } from "./types";
 
 /** The API's deepest slice: a page shows this many levels beneath its root. */
 const SUBTREE_DEPTH = 10;
@@ -13,8 +13,10 @@ export function errorOf(e: unknown): ApiError {
 }
 
 export interface Subtree {
-  includeClosed: boolean;
-  toggleClosed: () => void;
+  /** Whether done and dropped nodes are shown. */
+  shown: Shown;
+  toggleDone: () => void;
+  toggleDropped: () => void;
   /** Show only the next actions and the path to each. */
   nextOnly: boolean;
   toggleNextOnly: () => void;
@@ -37,8 +39,8 @@ export interface Subtree {
  * Shared by the kanban board and the backlog list.
  */
 export function useSubtree(server: string | null, rootId: number): Subtree {
-  const [prefs, setPrefs] = useState(loadPrefs);
-  const { includeClosed, nextOnly } = prefs;
+  const [view, setView] = useState<Prefs>(initialView);
+  const { shown, nextOnly } = view;
   const [slice, setSlice] = useState<{ etag: string | null; data: TreeResponse } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -52,24 +54,20 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
     sliceRef.current = slice;
     detailRef.current = detail;
   }, [slice, detail]);
-  /** Bumped when the closed toggle changes; stale responses are dropped. */
+  /** Bumped when a Show switch changes; stale responses are dropped. */
   const generation = useRef(0);
 
   const query = useCallback(
-    (closed: boolean): TreeQuery => ({
-      root: rootId,
-      depth: SUBTREE_DEPTH,
-      show: { done: closed, dropped: closed },
-    }),
+    (show: Shown): TreeQuery => ({ root: rootId, depth: SUBTREE_DEPTH, show }),
     [rootId],
   );
 
-  // First load, and again when the closed toggle changes.
+  // First load, and again when a Show switch changes.
   useEffect(() => {
     if (!server) return;
     const gen = ++generation.current;
     const ctl = new AbortController();
-    fetchTree(server, query(includeClosed), null, ctl.signal)
+    fetchTree(server, query(shown), null, ctl.signal)
       .then((r) => {
         if (gen !== generation.current || !r.data) return;
         setError(null);
@@ -81,18 +79,13 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
         if (gen === generation.current) setError(errorOf(e));
       });
     return () => ctl.abort();
-  }, [server, includeClosed, query]);
+  }, [server, shown, query]);
 
   const loadDetail = useCallback(
     async (id: number, etag: string | null) => {
       if (!server) return;
       try {
-        const r = await fetchNode(
-          server,
-          id,
-          { done: includeClosed, dropped: includeClosed },
-          etag,
-        );
+        const r = await fetchNode(server, id, shown, etag);
         if (detailRef.current?.id !== id) return;
         if (r.data) setDetail({ id, data: r.data, etag: r.etag, error: null, loading: false });
       } catch (e) {
@@ -110,7 +103,7 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
         );
       }
     },
-    [server, includeClosed],
+    [server, shown],
   );
 
   const openDetail = useCallback(
@@ -121,20 +114,23 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
     [loadDetail],
   );
   const closeDetail = useCallback(() => setDetail(null), []);
-  const toggleClosed = useCallback(() => {
-    setPrefs((p) => {
-      const next = { ...p, includeClosed: !p.includeClosed };
-      savePrefs(next);
-      return next;
-    });
-  }, []);
-  const toggleNextOnly = useCallback(() => {
-    setPrefs((p) => {
-      const next = { ...p, nextOnly: !p.nextOnly };
-      savePrefs(next);
-      return next;
-    });
-  }, []);
+  // The view is the page's own state; saving it also writes it into the URL.
+  useEffect(() => {
+    persistView(view);
+  }, [view]);
+  const change = useCallback((update: (v: Prefs) => Prefs) => setView(update), []);
+  const toggleDone = useCallback(
+    () => change((v) => ({ ...v, shown: { ...v.shown, done: !v.shown.done } })),
+    [change],
+  );
+  const toggleDropped = useCallback(
+    () => change((v) => ({ ...v, shown: { ...v.shown, dropped: !v.shown.dropped } })),
+    [change],
+  );
+  const toggleNextOnly = useCallback(
+    () => change((v) => ({ ...v, nextOnly: !v.nextOnly })),
+    [change],
+  );
 
   // Refresh with the slice's tag: an unchanged slice costs a 304.
   const refresh = useCallback(async () => {
@@ -143,7 +139,7 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
     const gen = generation.current;
     setRefreshing(true);
     try {
-      const r = await fetchTree(server, query(includeClosed), cur.etag);
+      const r = await fetchTree(server, query(shown), cur.etag);
       if (gen !== generation.current) return;
       if (r.data) setSlice({ etag: r.etag, data: r.data });
       setRefreshError(null);
@@ -155,7 +151,7 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
       setCheckedAt(new Date());
       setRefreshing(false);
     }
-  }, [server, refreshing, query, includeClosed, loadDetail]);
+  }, [server, refreshing, query, shown, loadDetail]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -165,8 +161,9 @@ export function useSubtree(server: string | null, rootId: number): Subtree {
   }, [refresh]);
 
   return {
-    includeClosed,
-    toggleClosed,
+    shown,
+    toggleDone,
+    toggleDropped,
     nextOnly,
     toggleNextOnly,
     data: slice?.data ?? null,

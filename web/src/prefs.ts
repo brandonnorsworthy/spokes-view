@@ -1,20 +1,33 @@
+import type { Shown } from "./types";
+import { nextFrom, NEXT_PARAM, replaceQuery, shownFrom, withNext, withShown } from "./urlState";
+
+/** The view switches every page shares: Show done / Show dropped and "Only what's next". */
 export interface Prefs {
-  includeClosed: boolean;
+  shown: Shown;
   nextOnly: boolean;
 }
 
 const KEY = "spokes-view.prefs";
 
-/** Saved view preferences; any storage or parse failure yields the defaults. */
+/**
+ * Saved view preferences; any storage or parse failure yields the defaults. The older single
+ * `includeClosed: true` switch reads as both Show done and Show dropped on.
+ */
 export function loadPrefs(): Prefs {
-  const prefs: Prefs = { includeClosed: false, nextOnly: false };
+  const prefs: Prefs = { shown: { done: false, dropped: false }, nextOnly: false };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return prefs;
     const v: unknown = JSON.parse(raw);
     if (v && typeof v === "object") {
       const o = v as Record<string, unknown>;
-      prefs.includeClosed = o.includeClosed === true;
+      const shown = o.shown;
+      if (shown && typeof shown === "object") {
+        const s = shown as Record<string, unknown>;
+        prefs.shown = { done: s.done === true, dropped: s.dropped === true };
+      } else if (o.includeClosed === true) {
+        prefs.shown = { done: true, dropped: true };
+      }
       prefs.nextOnly = o.nextOnly === true;
     }
   } catch {
@@ -29,4 +42,31 @@ export function savePrefs(p: Prefs): void {
   } catch {
     // Storage unavailable or full: the preference just does not persist.
   }
+}
+
+/**
+ * The view a page opens with: the URL wins when it names the switches (`done` / `dropped` for
+ * the Show pair, `next` for "Only what's next"), else the saved preferences.
+ */
+export function viewFrom(search: string, saved: Prefs): Prefs {
+  const q = new URLSearchParams(search);
+  const showInUrl = q.has("done") || q.has("dropped");
+  return {
+    shown: showInUrl ? shownFrom(search) : saved.shown,
+    nextOnly: q.has(NEXT_PARAM) ? nextFrom(search) : saved.nextOnly,
+  };
+}
+
+/** The view for the page being loaded now. */
+export function initialView(): Prefs {
+  return viewFrom(window.location.search, loadPrefs());
+}
+
+/** Remembers `view` in the saved preferences and in the current URL (no history entry). */
+export function persistView(view: Prefs): void {
+  savePrefs(view);
+  replaceQuery((p) => {
+    withShown(p, view.shown);
+    withNext(p, view.nextOnly);
+  });
 }

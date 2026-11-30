@@ -1,5 +1,6 @@
 import { REFINEMENT_LABEL, REFINEMENTS, refinementOf, STATUS_LABEL } from "./format";
-import type { Crumb, Status, TreeResponse, ViewNode } from "./types";
+import type { Crumb, Shown, Status, TreeResponse, ViewNode } from "./types";
+import { withNext, withShown } from "./urlState";
 
 /** URL parameter that turns the page into a kanban board of one node's descendants. */
 export const KANBAN_PARAM = "kanban";
@@ -26,9 +27,17 @@ export function withGrouping(params: URLSearchParams, group: Grouping): void {
 }
 
 /** The page that shows `id`'s descendants on `server` as a kanban board. */
-export function kanbanUrl(server: string, id: number, group?: Grouping): string {
+export function kanbanUrl(
+  server: string,
+  id: number,
+  group?: Grouping,
+  show?: Shown,
+  next?: boolean,
+): string {
   const q = new URLSearchParams({ server, [KANBAN_PARAM]: String(id) });
   if (group) withGrouping(q, group);
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
   return `/?${q.toString()}`;
 }
 
@@ -57,8 +66,11 @@ const OPEN_COLUMNS: readonly Status[] = ["open", "in_progress", "waiting"];
 const CLOSED_COLUMNS: readonly Status[] = ["done", "dropped"];
 
 /** Columns shown, left to right. */
-export function columnsFor(includeClosed: boolean): readonly Status[] {
-  return includeClosed ? [...OPEN_COLUMNS, ...CLOSED_COLUMNS] : OPEN_COLUMNS;
+export function columnsFor(show: Shown): readonly Status[] {
+  return [
+    ...OPEN_COLUMNS,
+    ...CLOSED_COLUMNS.filter((s) => (s === "done" ? show.done : show.dropped)),
+  ];
 }
 
 /** No value sorts after every value. */
@@ -88,11 +100,7 @@ export function compareNodes(x: ViewNode, y: ViewNode): number {
  * Every node beneath the slice's root, in one column per status or refinement, each with its path
  * below the root so a flattened card still says where it lives.
  */
-export function buildBoard(
-  slice: TreeResponse,
-  includeClosed: boolean,
-  group: Grouping = "status",
-): Column[] {
+export function buildBoard(slice: TreeResponse, show: Shown, group: Grouping = "status"): Column[] {
   const byId = new Map(slice.nodes.map((n) => [n.id, n]));
   /** The path below the root, or null when `n` is not beneath the root. */
   const pathOf = (n: ViewNode): Crumb[] | null => {
@@ -115,7 +123,7 @@ export function buildBoard(
           ...REFINEMENTS.map((r) => ({ key: r, label: REFINEMENT_LABEL[r], cards: [] as Card[] })),
           { key: "none", label: "No refinement", cards: [] as Card[] },
         ]
-      : columnsFor(includeClosed).map((s) => ({
+      : columnsFor(show).map((s) => ({
           key: s,
           label: STATUS_LABEL[s],
           cards: [] as Card[],

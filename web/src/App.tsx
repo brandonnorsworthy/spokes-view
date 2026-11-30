@@ -22,7 +22,8 @@ import { trackedUrl } from "./tracked";
 import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
 import { nextOnlyKeep } from "./nextOnly";
-import { loadPrefs, savePrefs } from "./prefs";
+import { initialView, persistView } from "./prefs";
+import { treeUrl } from "./urlState";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -37,7 +38,7 @@ import {
   ROOT_ID,
   type Store,
 } from "./treeStore";
-import type { ServerEntry, TreeResponse } from "./types";
+import type { ServerEntry, Shown, TreeResponse } from "./types";
 
 /** Levels loaded on a server's first load, and per branch opened later. */
 const FIRST_DEPTH = 3;
@@ -139,8 +140,9 @@ export function App(): ReactElement {
   const [servers, setServers] = useState<ServerEntry[] | null>(null);
   const [serversError, setServersError] = useState<string | null>(null);
   const [server, setServer] = useState<string | null>(null);
-  const [includeClosed, setIncludeClosed] = useState(() => loadPrefs().includeClosed);
-  const [nextOnly, setNextOnly] = useState(() => loadPrefs().nextOnly);
+  const [view] = useState(initialView);
+  const [shown, setShown] = useState<Shown>(view.shown);
+  const [nextOnly, setNextOnly] = useState(view.nextOnly);
   const [slices, setSlices] = useState<Slice[]>([]);
   const [tree, setTree] = useState<TreeState>({ kind: "idle" });
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -163,28 +165,28 @@ export function App(): ReactElement {
   // The latest values, for async work that outlives a render.
   const slicesRef = useRef(slices);
   const detailRef = useRef(detail);
-  const includeClosedRef = useRef(includeClosed);
+  const shownRef = useRef(shown);
   const nextOnlyRef = useRef(nextOnly);
   useLayoutEffect(() => {
     slicesRef.current = slices;
     detailRef.current = detail;
-    includeClosedRef.current = includeClosed;
+    shownRef.current = shown;
     nextOnlyRef.current = nextOnly;
-  }, [slices, detail, includeClosed, nextOnly]);
+  }, [slices, detail, shown, nextOnly]);
 
   useEffect(() => {
-    savePrefs({ includeClosed, nextOnly });
-  }, [includeClosed, nextOnly]);
-  /** Bumped on every server or closed-toggle switch; stale responses are dropped. */
+    persistView({ shown, nextOnly });
+  }, [shown, nextOnly]);
+  /** Bumped on every server or Show switch; stale responses are dropped. */
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const refreshBusy = useRef(false);
 
   const store = useMemo(() => buildStore(slices.map((s) => s.data)), [slices]);
 
-  // Load (or reload) a server. `keep` keeps expansion and selection (the closed toggle).
+  // Load (or reload) a server. `keep` keeps expansion and selection (a Show switch).
   // `whole` loads the full tree (depth EXPAND_ALL_DEPTH, under the node cap) for "Only what's next".
-  const load = useCallback(async (name: string, closed: boolean, keep: boolean, whole: boolean) => {
+  const load = useCallback(async (name: string, show: Shown, keep: boolean, whole: boolean) => {
     const gen = ++generation.current;
     abort.current?.abort();
     const ctl = new AbortController();
@@ -203,16 +205,14 @@ export function App(): ReactElement {
       const rootQuery: TreeQuery = {
         root: ROOT_ID,
         depth: whole ? EXPAND_ALL_DEPTH : FIRST_DEPTH,
-        show: { done: closed, dropped: closed },
+        show,
       };
       const first = await fetchTree(name, rootQuery, null, ctl.signal);
       if (gen !== generation.current || !first.data) return;
       const loaded: Slice[] = [{ q: rootQuery, etag: first.etag, data: first.data }];
-      // Reload the branches that were open, with the new closed setting.
+      // Reload the branches that were open, with the new Show setting.
       // The whole tree already holds them.
-      const branches = whole
-        ? []
-        : previous.slice(1).map((s) => ({ ...s.q, show: { done: closed, dropped: closed } }));
+      const branches = whole ? [] : previous.slice(1).map((s) => ({ ...s.q, show }));
       const got = await pool(
         branches.map((q) => async () => {
           try {
@@ -247,14 +247,14 @@ export function App(): ReactElement {
     }
   }, []);
 
-  // Picking a server loads it from scratch, with the saved closed setting.
+  // Picking a server loads it from scratch, with the saved Show setting.
   const choose = useCallback(
     (name: string) => {
       rememberServer(name);
       setServer(name);
       setActiveArea(null);
       setFocusRequest(null);
-      void load(name, includeClosedRef.current, false, nextOnlyRef.current);
+      void load(name, shownRef.current, false, nextOnlyRef.current);
     },
     [load],
   );
@@ -275,11 +275,12 @@ export function App(): ReactElement {
       });
   }, [choose]);
 
-  const toggleClosed = () => {
-    const next = !includeClosed;
-    setIncludeClosed(next);
+  const changeShown = (next: Shown) => {
+    setShown(next);
     if (server) void load(server, next, true, nextOnly);
   };
+  const toggleDone = () => changeShown({ ...shown, done: !shown.done });
+  const toggleDropped = () => changeShown({ ...shown, dropped: !shown.dropped });
 
   const toggleNextOnly = () => {
     const next = !nextOnly;
@@ -288,7 +289,7 @@ export function App(): ReactElement {
     const whole = slices[0]?.q.depth === EXPAND_ALL_DEPTH && slices[0].q.root === ROOT_ID;
     if (next && server && !whole) {
       // Next steps sit deep: load the whole tree first; the fit follows the load.
-      void load(server, includeClosed, true, true);
+      void load(server, shown, true, true);
       return;
     }
     if (next) {
@@ -309,10 +310,10 @@ export function App(): ReactElement {
 
   // Detail: fetched on click, and again on refresh with its tag.
   const loadDetail = useCallback(
-    async (name: string, id: number, closed: boolean, etag: string | null) => {
+    async (name: string, id: number, show: Shown, etag: string | null) => {
       const gen = generation.current;
       try {
-        const r = await fetchNode(name, id, { done: closed, dropped: closed }, etag);
+        const r = await fetchNode(name, id, show, etag);
         if (gen !== generation.current || detailRef.current?.id !== id) return;
         if (r.data) setDetail({ id, data: r.data, etag: r.etag, error: null, loading: false });
       } catch (e) {
@@ -350,9 +351,9 @@ export function App(): ReactElement {
           return n;
         });
       }
-      void loadDetail(server, id, includeClosed, null);
+      void loadDetail(server, id, shown, null);
     },
-    [server, store, includeClosed, loadDetail],
+    [server, store, shown, loadDetail],
   );
 
   const toggle = useCallback(
@@ -376,7 +377,7 @@ export function App(): ReactElement {
       const q = {
         root: id,
         depth: BRANCH_DEPTH,
-        show: { done: includeClosed, dropped: includeClosed },
+        show: shown,
       };
       try {
         const r = await fetchTree(server, q, null);
@@ -395,7 +396,7 @@ export function App(): ReactElement {
         });
       }
     },
-    [server, store, expanded, loading, includeClosed],
+    [server, store, expanded, loading, shown],
   );
 
   // Find: select and glide to a node, loading the branches down to it when it is not loaded.
@@ -410,12 +411,7 @@ export function App(): ReactElement {
       const gen = generation.current;
       setRefreshError(null);
       try {
-        const found = await fetchNode(
-          server,
-          id,
-          { done: includeClosed, dropped: includeClosed },
-          null,
-        );
+        const found = await fetchNode(server, id, shown, null);
         if (gen !== generation.current || !found.data) return;
         const path = found.data.path.map((c) => c.id);
         let work = slicesRef.current;
@@ -427,7 +423,7 @@ export function App(): ReactElement {
           const q = {
             root: from,
             depth: BRANCH_DEPTH,
-            show: { done: includeClosed, dropped: includeClosed },
+            show: shown,
           };
           const r = await fetchTree(server, q, null);
           if (gen !== generation.current) return;
@@ -455,7 +451,7 @@ export function App(): ReactElement {
           setRefreshError(`Could not find ${spokeId(id)}: ${errorOf(e).message}`);
       }
     },
-    [server, store, includeClosed, select, requestFocus],
+    [server, store, shown, select, requestFocus],
   );
 
   // Open every branch, fetching the ones not loaded yet, up to EXPAND_ALL_LIMIT drawn nodes.
@@ -474,7 +470,7 @@ export function App(): ReactElement {
             const q = {
               root: id,
               depth: EXPAND_ALL_DEPTH,
-              show: { done: includeClosed, dropped: includeClosed },
+              show: shown,
             };
             const r = await fetchTree(server, q, null);
             return r.data ? { q, etag: r.etag, data: r.data } : null;
@@ -501,7 +497,7 @@ export function App(): ReactElement {
     } finally {
       setExpandingAll(false);
     }
-  }, [server, expandingAll, tree.kind, includeClosed]);
+  }, [server, expandingAll, tree.kind, shown]);
 
   const collapseAll = () => {
     // Back to the root and its direct children.
@@ -515,7 +511,7 @@ export function App(): ReactElement {
     if (!server || refreshBusy.current || tree.kind === "loading") return;
     const current = slicesRef.current;
     if (current.length === 0) {
-      void load(server, includeClosed, false, nextOnly);
+      void load(server, shown, false, nextOnly);
       return;
     }
     refreshBusy.current = true;
@@ -545,7 +541,7 @@ export function App(): ReactElement {
       setCheckedAt(new Date());
       setRefreshError(null);
       const d = detailRef.current;
-      if (d) void loadDetail(server, d.id, includeClosed, d.etag);
+      if (d) void loadDetail(server, d.id, shown, d.etag);
     } catch (e) {
       if (gen === generation.current) {
         setRefreshError(`Refresh failed: ${errorOf(e).message}`);
@@ -555,7 +551,7 @@ export function App(): ReactElement {
       refreshBusy.current = false;
       setRefreshing(false);
     }
-  }, [server, tree.kind, includeClosed, nextOnly, load, loadDetail]);
+  }, [server, tree.kind, shown, nextOnly, load, loadDetail]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -633,7 +629,7 @@ export function App(): ReactElement {
       <TreeError
         error={tree.error}
         server={server ?? ""}
-        onRetry={() => server && void load(server, includeClosed, false, nextOnly)}
+        onRetry={() => server && void load(server, shown, false, nextOnly)}
       />
     );
   } else if (tree.kind === "loading" && slices.length === 0) {
@@ -641,8 +637,8 @@ export function App(): ReactElement {
   } else if (root && root.child_count === 0) {
     body = (
       <Message title="This tree is empty">
-        {root.closed_child_count > 0 && !includeClosed
-          ? `There are ${root.closed_child_count} closed items; turn on "Show closed" to see them.`
+        {root.closed_child_count > 0 && !(shown.done && shown.dropped)
+          ? `There are ${root.closed_child_count} done or dropped items; turn on "Show done" or "Show dropped" to see them.`
           : "Nothing has been added to it yet."}
       </Message>
     );
@@ -738,15 +734,16 @@ export function App(): ReactElement {
         sidebar={{
           view: "tree",
           links: {
-            tree: server ? `/?server=${encodeURIComponent(server)}` : "/",
-            backlog: server ? backlogUrl(server, ROOT_ID) : "/",
-            kanban: server ? kanbanUrl(server, ROOT_ID) : null,
+            tree: server ? treeUrl(server, shown, nextOnly) : "/",
+            backlog: server ? backlogUrl(server, ROOT_ID, shown, undefined, nextOnly) : "/",
+            kanban: server ? kanbanUrl(server, ROOT_ID, undefined, shown, nextOnly) : null,
             tracked: server ? trackedUrl(server) : "/",
           },
           find: <FindBox nodes={() => store.nodes.values()} onJump={(id) => void jump(id)} />,
           areas,
-          includeClosed,
-          onToggleClosed: toggleClosed,
+          shown,
+          onToggleDone: toggleDone,
+          onToggleDropped: toggleDropped,
           nextOnly,
           onToggleNext: toggleNextOnly,
           serverName: server,
@@ -794,8 +791,14 @@ export function App(): ReactElement {
           items={[
             ...(menuNode.child_count > 0 && server
               ? [
-                  { label: "View Backlog", href: backlogUrl(server, menuNode.id) },
-                  { label: "View Kanban", href: kanbanUrl(server, menuNode.id) },
+                  {
+                    label: "View Backlog",
+                    href: backlogUrl(server, menuNode.id, shown, undefined, nextOnly),
+                  },
+                  {
+                    label: "View Kanban",
+                    href: kanbanUrl(server, menuNode.id, undefined, shown, nextOnly),
+                  },
                 ]
               : []),
             { label: "Show details", onPick: () => select(menuNode.id) },

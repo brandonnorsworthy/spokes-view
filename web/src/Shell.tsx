@@ -157,8 +157,9 @@ function SheetSections({
           Show
         </h3>
         <ShowSwitches
-          includeClosed={sidebar.includeClosed}
-          onToggleClosed={sidebar.onToggleClosed}
+          shown={sidebar.shown}
+          onToggleDone={sidebar.onToggleDone}
+          onToggleDropped={sidebar.onToggleDropped}
           nextOnly={sidebar.nextOnly}
           onToggleNext={sidebar.onToggleNext}
         />

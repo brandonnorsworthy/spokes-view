@@ -23,7 +23,7 @@ import {
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import { Shell } from "./Shell";
-import { replaceQuery } from "./urlState";
+import { replaceQuery, treeUrl } from "./urlState";
 import { TypeChip } from "./TypeRefinementChips";
 import { ROOT_ID } from "./treeStore";
 import type { TreeResponse, ViewNode } from "./types";
@@ -57,8 +57,9 @@ function areaIdOf(data: TreeResponse, byId: Map<number, ViewNode>, id: number): 
 /** A kanban board of every node beneath `rootId`, one column per status or refinement. */
 export function KanbanApp({ server, rootId }: Props): ReactElement {
   const {
-    includeClosed,
-    toggleClosed,
+    shown,
+    toggleDone,
+    toggleDropped,
     nextOnly,
     toggleNextOnly,
     data,
@@ -97,15 +98,15 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   }, [data]);
   const board = useMemo(() => {
     if (!data) return [];
-    const cols = buildBoard(data, includeClosed, group);
+    const cols = buildBoard(data, shown, group);
     if (!nextOnly) return cols;
     const keep = nextOnlyKeep(data.nodes, rootId);
     return cols.map((c) => ({ ...c, cards: c.cards.filter((k) => keep.has(k.node.id)) }));
-  }, [data, includeClosed, group, nextOnly, rootId]);
+  }, [data, shown, group, nextOnly, rootId]);
   const rootNode = nodesById.get(rootId);
   const total = board.reduce((sum, c) => sum + c.cards.length, 0);
   const today = data?.today ?? "";
-  const treeHref = server ? `/?server=${encodeURIComponent(server)}` : "/";
+  const treeHref = server ? treeUrl(server, shown, nextOnly) : "/";
 
   useEffect(() => {
     const title = rootNode ? `${rootNode.title} · Kanban` : "Kanban";
@@ -142,8 +143,8 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       <Message title={nextOnly ? "No next steps here" : "Nothing beneath this node"}>
         {nextOnly
           ? 'Turn off "Only what\'s next" to see every item.'
-          : !includeClosed && rootNode && rootNode.closed_child_count > 0
-            ? 'Its children are all closed; turn on "Show closed" to see them.'
+          : !(shown.done && shown.dropped) && rootNode && rootNode.closed_child_count > 0
+            ? 'Its children are all done or dropped; turn on "Show done" or "Show dropped" to see them.'
             : "It has no children yet."}
       </Message>
     );
@@ -191,8 +192,8 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
         view: "kanban",
         links: {
           tree: treeHref,
-          backlog: server ? backlogUrl(server, rootId) : "/",
-          kanban: server ? kanbanUrl(server, rootId, group) : null,
+          backlog: server ? backlogUrl(server, rootId, shown, undefined, nextOnly) : "/",
+          kanban: server ? kanbanUrl(server, rootId, group, shown, nextOnly) : null,
           tracked: server ? trackedUrl(server) : "/",
         },
         find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
@@ -201,11 +202,12 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
           title: a.title,
           slot: a.slot,
           count: a.count,
-          ...(server ? { href: kanbanUrl(server, a.id, group) } : {}),
+          ...(server ? { href: kanbanUrl(server, a.id, group, shown, nextOnly) } : {}),
           active: a.id === rootId,
         })),
-        includeClosed,
-        onToggleClosed: toggleClosed,
+        shown,
+        onToggleDone: toggleDone,
+        onToggleDropped: toggleDropped,
         nextOnly,
         onToggleNext: toggleNextOnly,
         server: server ? <span className="chip">{server}</span> : null,

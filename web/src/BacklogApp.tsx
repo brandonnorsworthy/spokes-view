@@ -37,6 +37,7 @@ import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import { ROOT_ID } from "./treeStore";
 import type { ViewNode } from "./types";
+import { filterFrom, replaceQuery, treeUrl, withFilter } from "./urlState";
 import { TypeRefinementChips } from "./TypeRefinementChips";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
@@ -52,8 +53,9 @@ const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 /** Every node beneath `rootId` as an indented list, with collapsible branches and a filter. */
 export function BacklogApp({ server, rootId }: Props): ReactElement {
   const {
-    includeClosed,
-    toggleClosed,
+    shown,
+    toggleDone,
+    toggleDropped,
     nextOnly,
     toggleNextOnly,
     data,
@@ -68,7 +70,10 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   } = useSubtree(server, rootId);
   const areas = useAreas(server);
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
-  const [filter, setFilter] = useState<RowFilter>(NO_FILTER);
+  const [filter, setFilter] = useState<RowFilter>(() => filterFrom(window.location.search));
+  useEffect(() => {
+    replaceQuery((p) => withFilter(p, filter));
+  }, [filter]);
   const scrollTo = useRef<number | null>(null);
 
   const outline = useMemo(() => (data ? buildOutline(data) : []), [data]);
@@ -122,7 +127,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     document.querySelector(`[data-row-id="${String(id)}"]`)?.scrollIntoView({ block: "center" });
   }, [selectedId, rows]);
 
-  const treeLink = server ? `/?server=${encodeURIComponent(server)}` : "/";
+  const treeLink = server ? treeUrl(server, shown, nextOnly) : "/";
   const jump = useCallback(
     (id: number) => {
       const row = outline.find((r) => r.node.id === id);
@@ -139,7 +144,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
 
   const sidebarAreas: SidebarArea[] = areas.map((a) => ({
     ...a,
-    href: server ? backlogUrl(server, a.id) : undefined,
+    href: server ? backlogUrl(server, a.id, shown, filter, nextOnly) : undefined,
     active: a.id === rootId,
   }));
 
@@ -172,8 +177,8 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   } else if (outline.length === 0) {
     body = (
       <Message title="Nothing beneath this node">
-        {!includeClosed && rootNode && rootNode.closed_child_count > 0
-          ? 'Its children are all closed; turn on "Closed items" to see them.'
+        {!(shown.done && shown.dropped) && rootNode && rootNode.closed_child_count > 0
+          ? 'Its children are all done or dropped; turn on "Show done" or "Show dropped" to see them.'
           : "It has no children yet."}
       </Message>
     );
@@ -321,14 +326,15 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         view: "backlog",
         links: {
           tree: treeLink,
-          backlog: server ? backlogUrl(server, rootId) : "/",
-          kanban: server ? kanbanUrl(server, rootId) : null,
+          backlog: server ? backlogUrl(server, rootId, shown, filter, nextOnly) : "/",
+          kanban: server ? kanbanUrl(server, rootId, undefined, shown, nextOnly) : null,
           tracked: server ? trackedUrl(server) : "/",
         },
         find: <FindBox nodes={() => data?.nodes ?? []} onJump={jump} />,
         areas: sidebarAreas,
-        includeClosed,
-        onToggleClosed: toggleClosed,
+        shown,
+        onToggleDone: toggleDone,
+        onToggleDropped: toggleDropped,
         nextOnly,
         onToggleNext: toggleNextOnly,
         server: server ? <span className="chip">{server}</span> : null,

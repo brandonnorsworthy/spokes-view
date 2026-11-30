@@ -71,6 +71,18 @@ describe("backlog urls", () => {
     expect(backlogRootFrom(url.slice(1))).toBe(42);
   });
 
+  it("carries the show, filter and next params", () => {
+    const url = backlogUrl(
+      "s",
+      4,
+      { done: true, dropped: true },
+      { text: "a b", type: "bug", refinement: "none" },
+      true,
+    );
+    expect(url).toBe("/?server=s&backlog=4&done=1&dropped=1&q=a+b&type=bug&ref=none&next=1");
+    expect(backlogUrl("s", 4)).toBe("/?server=s&backlog=4");
+  });
+
   it("accepts SPOKE-N and rejects junk", () => {
     expect(backlogRootFrom("?backlog=SPOKE-7")).toBe(7);
     expect(backlogRootFrom("?backlog=abc")).toBeNull();

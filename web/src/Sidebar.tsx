@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
+import type { Shown } from "./types";
 
 export type ViewName = "tree" | "backlog" | "kanban" | "tracked";
 
@@ -38,8 +39,9 @@ export interface SidebarProps {
   /** The find box (a `FindBox`). */
   find: ReactNode;
   areas: SidebarArea[];
-  includeClosed: boolean;
-  onToggleClosed: () => void;
+  shown: Shown;
+  onToggleDone: () => void;
+  onToggleDropped: () => void;
   nextOnly: boolean;
   onToggleNext: () => void;
   /** The server picker. */
@@ -129,22 +131,25 @@ function SwitchRow({
 }
 
 export interface ShowSwitchesProps {
-  includeClosed: boolean;
-  onToggleClosed: () => void;
+  shown: Shown;
+  onToggleDone: () => void;
+  onToggleDropped: () => void;
   nextOnly: boolean;
   onToggleNext: () => void;
 }
 
 /** The Show switches, in the sidebar and the phone's filter sheet. */
 export function ShowSwitches({
-  includeClosed,
-  onToggleClosed,
+  shown,
+  onToggleDone,
+  onToggleDropped,
   nextOnly,
   onToggleNext,
 }: ShowSwitchesProps): ReactElement {
   return (
     <>
-      <SwitchRow label="Closed items" checked={includeClosed} onToggle={onToggleClosed} />
+      <SwitchRow label="Show done" checked={shown.done} onToggle={onToggleDone} />
+      <SwitchRow label="Show dropped" checked={shown.dropped} onToggle={onToggleDropped} />
       <SwitchRow label="Only what's next" checked={nextOnly} onToggle={onToggleNext} />
     </>
   );
@@ -183,8 +188,9 @@ export function Sidebar({
   links,
   find,
   areas,
-  includeClosed,
-  onToggleClosed,
+  shown,
+  onToggleDone,
+  onToggleDropped,
   nextOnly,
   onToggleNext,
   server,
@@ -243,8 +249,9 @@ export function Sidebar({
           Show
         </h2>
         <ShowSwitches
-          includeClosed={includeClosed}
-          onToggleClosed={onToggleClosed}
+          shown={shown}
+          onToggleDone={onToggleDone}
+          onToggleDropped={onToggleDropped}
           nextOnly={nextOnly}
           onToggleNext={onToggleNext}
         />
