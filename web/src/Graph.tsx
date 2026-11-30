@@ -45,6 +45,13 @@ function bucket(k: number): number {
   return Math.pow(LOD_STEP, Math.round(Math.log(k) / Math.log(LOD_STEP)));
 }
 
+/** A change to light up: the node, a class naming the kind of change, and its step. */
+export interface Glow {
+  id: number;
+  change: string;
+  step: number;
+}
+
 export interface GraphProps {
   layout: Layout;
   store: Store;
@@ -65,6 +72,14 @@ export interface GraphProps {
   dimOutside?: number | null;
   /** Phone: leaves' labels stay hidden until zoomed in. */
   compact?: boolean;
+  /** Nodes to glow, with the branch down to them (replay: what recent steps changed). */
+  highlight?: readonly Glow[];
+  /** Refit when the tree grows or shrinks a lot, until the user pans or zooms (replay). */
+  follow?: boolean;
+  /** Blur the glows for a real glow (costly: replay turns it off at higher speeds). */
+  softGlow?: boolean;
+  /** Screen pixels at the top covered by something floating (the replay bar). */
+  topInset?: number;
 }
 
 const noAreaSlot = (): number | null => null;
@@ -75,6 +90,9 @@ export function Graph(props: GraphProps): ReactElement {
   const focusRequest = props.focusRequest ?? null;
   const dimOutside = props.dimOutside ?? null;
   const compact = props.compact ?? false;
+  const highlight = props.highlight;
+  const follow = props.follow ?? false;
+  const topInset = props.topInset ?? 0;
   const svgRef = useRef<SVGSVGElement>(null);
   const viewportRef = useRef<SVGGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -159,8 +177,12 @@ export function Graph(props: GraphProps): ReactElement {
     [],
   );
 
+  /** The user panned or zoomed since the last fit: following stops until the next fit. */
+  const userMoved = useRef(false);
+
   const zoomAt = useCallback(
     (factor: number, cx: number, cy: number) => {
+      userMoved.current = true;
       stopFocus();
       const v = view.current;
       const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
@@ -176,7 +198,9 @@ export function Graph(props: GraphProps): ReactElement {
     if (!svg) return;
     stopFocus();
     const w = svg.clientWidth || 800;
-    const h = svg.clientHeight || 600;
+    // Something floating over the top (the replay bar) shrinks the room to fit into.
+    const top = Math.min(topInset, (svg.clientHeight || 600) / 2);
+    const h = (svg.clientHeight || 600) - top;
     const b = layout.bounds;
     const bw = Math.max(1, b.maxX - b.minX);
     const bh = Math.max(1, b.maxY - b.minY);
@@ -264,9 +288,10 @@ export function Graph(props: GraphProps): ReactElement {
       cy = (ink.minY + ink.maxY) / 2;
     }
     // Fitting also turns the tree back north-up.
-    view.current = { k, r: 0, x: w / 2 - cx * k, y: h / 2 - cy * k };
+    view.current = { k, r: 0, x: w / 2 - cx * k, y: top + h / 2 - cy * k };
+    userMoved.current = false;
     apply(true);
-  }, [layout, store, compact, apply, stopFocus]);
+  }, [layout, store, compact, topInset, apply, stopFocus]);
 
   // Click-to-focus: turn the tree so the node's label reads horizontally, glide the node
   // to the centre and zoom in. Frames use the composited fast path; the end commits.
@@ -276,6 +301,7 @@ export function Graph(props: GraphProps): ReactElement {
       const svg = svgRef.current;
       if (!p || !svg) return;
       cancelAnimationFrame(focusFrame.current);
+      userMoved.current = true;
       const from = view.current;
       // The target is worked out each frame from the graph's current size: selecting the
       // node opens the detail panel, which narrows the graph after this click.
@@ -319,6 +345,24 @@ export function Graph(props: GraphProps): ReactElement {
     focusOn(focusRequest.id);
   }, [focusRequest, layout, focusOn]);
 
+  // Following a growing tree: refit once it is a good deal larger than at the last fit.
+  const fittedSize = useRef({ key: -1, size: 0 });
+  useLayoutEffect(() => {
+    const b = layout.bounds;
+    const size = Math.max(b.maxX - b.minX, b.maxY - b.minY, 1);
+    if (fitted.current !== fitKey) return;
+    // A fresh fit (or not following) sets the reference size.
+    if (fittedSize.current.key !== fitKey || !follow || userMoved.current) {
+      fittedSize.current = { key: fitKey, size };
+      return;
+    }
+    // Grown well past the last fit, or shrunk a lot (stepping back): refit.
+    if (size > fittedSize.current.size * 1.25 || size < fittedSize.current.size * 0.5) {
+      fittedSize.current = { key: fitKey, size };
+      fit();
+    }
+  }, [layout, follow, fitKey, fit]);
+
   // Area colours, keyed by content so a new `areaSlotOf` each render does not redraw the nodes.
   const slotKey = areaSlotKey(layout, store, areaSlotOf);
   const areaSlots = useMemo(() => parseAreaSlotKey(slotKey), [slotKey]);
@@ -359,6 +403,7 @@ export function Graph(props: GraphProps): ReactElement {
       pointers.set(e.pointerId, p);
       if (start && Math.hypot(p.x - start.x, p.y - start.y) > 4 && !dragged.current) {
         dragged.current = true;
+        userMoved.current = true;
         stopFocus();
         try {
           svg.setPointerCapture(e.pointerId);
@@ -485,6 +530,15 @@ export function Graph(props: GraphProps): ReactElement {
       >
         <g ref={viewportRef}>
           <Edges layout={layout} dim={dim} />
+          {highlight && highlight.length > 0 && (
+            <Glows
+              layout={layout}
+              store={store}
+              glows={highlight}
+              k={lod}
+              soft={props.softGlow ?? true}
+            />
+          )}
           {selPath && <path className="edge-selected" d={selPath} />}
           <Nodes
             layout={layout}
@@ -528,6 +582,125 @@ export function Graph(props: GraphProps): ReactElement {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Glow colour per change, from the theme's status tokens. */
+const GLOW_COLOURS: Record<string, string> = {
+  added: "var(--next)",
+  done: "var(--done)",
+  dropped: "var(--dropped)",
+  claimed: "var(--in-progress)",
+  waiting: "var(--waiting)",
+  moved: "var(--accent)",
+  reopened: "var(--p2)",
+  edited: "var(--focus)",
+  /** Not a replay change: the node a search jumped to. */
+  found: "var(--accent)",
+};
+
+/** On-screen radius of a node's glyph at zoom bucket `k`, layout units. */
+function glyphRadius(p: NodePos, store: Store, k: number): number {
+  const n = store.nodes.get(p.id);
+  if (n && isAreaPill(n, p)) return (FONT * onScreenGrowth(k)) / k;
+  const r = nodeRadius(p, n ? isParent(n, p, store) : false);
+  return r * glyphScale(k, p.room, r);
+}
+
+/**
+ * Replay glows: each changed node gets a soft halo, and the branch from the root down to
+ * it lights up, both fading out. Each glow is keyed by its step, so it plays once and a
+ * newer step does not cut an older one short.
+ */
+function Glows({
+  layout,
+  store,
+  glows,
+  k,
+  soft,
+}: {
+  layout: Layout;
+  store: Store;
+  glows: readonly Glow[];
+  k: number;
+  soft: boolean;
+}): ReactElement {
+  // The halo keeps at least this size on screen (px), however far out the view is.
+  const minHalo = 34 / k;
+  // The newest step stays marked (a steady ring and branch) until the next one.
+  const latest = glows.reduce((m, g) => Math.max(m, g.step), 0);
+  const b = layout.bounds;
+  // Room around the tree for halos and blur, in layout units.
+  const pad = 120 / k;
+  return (
+    <g className="glows" aria-hidden="true">
+      <defs>
+        {/* A real glow: the layer blurred at two radii (in screen pixels, so it looks the
+            same at any zoom) under the sharp strokes. The region is in user space because
+            a straight branch has a zero-height box, which would clip a box-relative one. */}
+        <filter
+          id="glow-blur"
+          filterUnits="userSpaceOnUse"
+          x={b.minX - pad}
+          y={b.minY - pad}
+          width={b.maxX - b.minX + 2 * pad}
+          height={b.maxY - b.minY + 2 * pad}
+        >
+          <feGaussianBlur in="SourceGraphic" stdDeviation={4 / k} result="near" />
+          <feGaussianBlur in="SourceGraphic" stdDeviation={12 / k} result="far" />
+          <feMerge>
+            <feMergeNode in="far" />
+            <feMergeNode in="near" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        {Object.entries(GLOW_COLOURS).map(([change, colour]) => (
+          <radialGradient key={change} id={`glow-${change}`}>
+            <stop offset="0%" style={{ stopColor: colour, stopOpacity: 0.85 }} />
+            <stop offset="45%" style={{ stopColor: colour, stopOpacity: 0.35 }} />
+            <stop offset="100%" style={{ stopColor: colour, stopOpacity: 0 }} />
+          </radialGradient>
+        ))}
+      </defs>
+      <g filter={soft ? "url(#glow-blur)" : undefined}>
+        {glows.map((g) => {
+          const p = layout.byId.get(g.id);
+          if (!p) return null;
+          let d = "";
+          let cur: NodePos = p;
+          while (cur.parent !== null) {
+            const up = layout.byId.get(cur.parent);
+            if (!up) break;
+            d += edgePath(up, cur);
+            cur = up;
+          }
+          const colour = GLOW_COLOURS[g.change] ?? "var(--focus)";
+          const nr = glyphRadius(p, store, k);
+          const r = Math.max(nr + 18, minHalo);
+          return (
+            <g key={`${String(g.step)}-${String(g.id)}`} className="glow" style={{ color: colour }}>
+              {d && <path className="glow-branch-halo" d={d} />}
+              {d && <path className="glow-branch-wide" d={d} />}
+              {d && <path className="glow-branch" d={d} />}
+              <circle
+                className="glow-halo"
+                cx={p.x}
+                cy={p.y}
+                r={r}
+                fill={`url(#glow-${g.change in GLOW_COLOURS ? g.change : "edited"})`}
+              />
+              <circle className="glow-ring" cx={p.x} cy={p.y} r={r * 0.45} />
+              {g.step === latest && (
+                <>
+                  {d && <path className="glow-steady-branch" d={d} />}
+                  <circle className="glow-steady" cx={p.x} cy={p.y} r={Math.max(nr + 7, 12 / k)} />
+                </>
+              )}
+            </g>
+          );
+        })}
+      </g>
+    </g>
   );
 }
 

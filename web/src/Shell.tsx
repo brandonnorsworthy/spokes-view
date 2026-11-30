@@ -267,7 +267,7 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
           open={sheetOpen}
           title="View options"
           onClose={closeSheet}
-          closeOn="a[href], .side-area"
+          closeOn="a[href], .side-area, [data-close-sheet]"
         >
           <SheetSections sidebar={sidebar} options={options} />
         </BottomSheet>

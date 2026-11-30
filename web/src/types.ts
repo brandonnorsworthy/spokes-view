@@ -52,6 +52,8 @@ export interface ViewNode {
   child_count: number;
   descendant_count: number;
   closed_child_count: number;
+  /** Direct children that are dropped, shown or not (Spokes 0.6.0+; optional here). */
+  dropped_child_count?: number;
   children_loaded: boolean;
 }
 
