@@ -1,7 +1,7 @@
 ---
-status: Planned
+status: In progress
 spoke: SPOKE-455
-started:
+started: 2026-11-30
 finished:
 summary: Port upstream's remaining mobile and Kanban features into the Workbench (phone one-column board, collapsed columns, card paging, swipe details sheet, touch action sheet with copy and Isolate, reveal glow, no refinement on closed tasks, npm patches), deploy 0.17.0 to the fork, then open a full cross-fork PR to brandonnorsworthy/spokes-view from a branch without fork-specific bits.
 ---
@@ -210,3 +210,42 @@ Not authorized: pushes, labels or comments on `brandonnorsworthy/spokes-view` be
 - **`App.tsx` is large and shared:** Steps 5 and 6 both edit it. Mitigation: they run in separate batches, in order.
 - **Upstream may not take it:** the PR replaces their UI. It is opened only after parity and an iPhone check, with a clear body. Merging is upstream's decision.
 - **Upstream may move on:** if `upstream/main` gains commits before the PR, fetch and merge them into `workbench` first, by the same method as SPOKE-389, and stop if they touch the front end.
+
+## What shipped
+
+### Build (branch `upstream-parity`, 2026-11-30 to 2026-12-01)
+
+One commit per step, plus 0.17.0:
+
+| Step | Commit | Result |
+|---|---|---|
+| 1 No refinement on closed tasks | `d2e4920` | Same logic as upstream `0214d2f` (`isClosed`; `refinementOf`, refinement board, Backlog filter); three new tests |
+| 2 npm patch versions | `04e1da0` | `vitest` ^5.1.1, `typescript-eslint` ^8.73.0 (lockfile resolves 5.1.2 / 8.74.0); no packages added |
+| 3 Swipe the details sheet | `e12431e` | `sheetSnap.ts`, `sheetSnap.test.ts`, `useSheetSnap.ts` byte-identical to upstream; half 464px / full 716px at 390×844 |
+| 4 Kanban phone column, collapse, paging | `e7e7d6e`, `6973e3c` | Tabs + swipe between columns (scroll snap), `col=`, `collapsed=`, `CARD_PAGE` 50 |
+| 5 Isolate a branch | `5e065c2` | `isolate=<id>`, Exit bar, Escape exits, bad id ends it, context-menu Isolate |
+| 6 Touch action sheet | `488a3a0` | Long press on tree / card / row opens a `BottomSheet`; Copy ID, Copy link (textarea fallback), Isolate; desktop menus gain the same |
+| 7 Reveal | `b22c001` | `reveal.ts` byte-identical to upstream; find/search pages in, uncollapses or switches the phone column, scrolls, glows; plus the details "⋯" Actions button |
+| version | `6d3262e` | 0.17.0 |
+
+**Tested how.**
+- **Gate**, run in the main session on the final branch: 22 test files and 311 web tests, 27 Rust tests, plus lint, format, typecheck, build, fmt and clippy, all passing.
+- **Browser:** a local server on 127.0.0.1:8796 against kdev3:10050, driven by headless Chrome for Testing over CDP, at 1440×900 and at 390×844 with touch emulated.
+  - The SPOKE-389 regression script passes. Its phone View options "open: false" comes from the script testing `offsetParent` on a `position: fixed` sheet; probed directly, the sheet opens.
+  - Each step's own check script, re-run on the final build, reproduces the agents' results. The scripts are in the session scratchpad: `final/*-rerun.mjs`.
+
+**Deviations from the plan.**
+- **Plan copy:** the plan was not copied or tracked in Spokes at approval, so `/build` made the copy (`6b7e5cc`, on `main`) and added the batch and step nodes (SPOKE-456 to 467).
+- **Step 2:** run in the main session rather than by a subagent, so it could not change `node_modules` under the parallel gates. npm wrote `^8.74.0` / `^5.1.2`, so the specifiers were set back to upstream's by hand.
+- **Step 4:** the first version was tabs only. Brandon chose to add upstream's swipe between columns (`6973e3c`).
+- **Step 5:** Isolate shows only on nodes with children, as upstream does; the plan said any non-root node.
+- **Step 6:**
+  - Two URL helpers were added to `urlState.ts`, outside the step's file list: `nodeTreeUrl` and `isolateUrl`. The fork's `treeUrl` takes no node.
+  - Copy link is the tree URL centred on the node on every page, as upstream builds it, not the card's or row's page URL.
+  - A guard in `NodeActions` (`useSwallowReleaseClick`) swallows the click that ends a long press. Without it, that click landed on the sheet's backdrop and closed the sheet as it opened.
+- **Step 7:** also ported upstream's details-panel "⋯" Actions button (`onActions`), a gap that was not on the plan's list. The Backlog find now unfolds only the picked row's ancestors, not the whole tree.
+
+**Untested.**
+- Real touch on an iPhone: long press, both swipes, the release-click guard. This is Brandon's iPhone check.
+- The copy fallback on a real plain-HTTP origin. It was tested by forcing `isSecureContext` false.
+- The reduced-motion rules.
