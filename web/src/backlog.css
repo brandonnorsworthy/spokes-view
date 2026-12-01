@@ -229,3 +229,25 @@
     display: none;
   }
 }
+
+/* A row a find or search pick jumped to glows for a moment. */
+.backlog .row.found {
+  animation: row-found 1.8s ease-out;
+}
+@keyframes row-found {
+  0%,
+  40% {
+    box-shadow:
+      0 0 0 3px var(--accent),
+      0 0 24px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .backlog .row.found {
+    animation: none;
+    outline: 3px solid var(--accent);
+  }
+}

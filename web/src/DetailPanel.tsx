@@ -10,6 +10,7 @@ import {
   typeOf,
 } from "./format";
 import type { NodeResponse, ViewNode } from "./types";
+import { Icon } from "./Icon";
 import { useIsPhone } from "./Shell";
 import { useSheetSnap, type SheetGrip } from "./useSheetSnap";
 import { RefinementChip, TypeChip } from "./TypeRefinementChips";
@@ -50,6 +51,8 @@ interface DetailsProps {
   expanded?: boolean;
   /** Set: an Expand/Collapse button on a node with children. */
   onToggle?: (id: number) => void;
+  /** Set: a "..." button beside close that opens the node's actions at this point (its centre). */
+  onActions?: (n: ViewNode, x: number, y: number) => void;
   /** Phone sheet: drag handlers for the header, so it drags like the handle. */
   grip?: SheetGrip;
 }
@@ -222,6 +225,20 @@ export function NodeDetails(props: DetailsProps): ReactElement {
             </span>
           ))}
         </nav>
+        {n && props.onActions && (
+          <button
+            type="button"
+            className="close more"
+            aria-label="Actions"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              props.onActions?.(n, r.left + r.width / 2, r.bottom);
+            }}
+          >
+            <Icon name="more" size="1.25rem" />
+          </button>
+        )}
         <button type="button" className="close" onClick={onClose} aria-label="Close details">
           ×
         </button>

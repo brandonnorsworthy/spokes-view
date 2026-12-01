@@ -31,6 +31,7 @@ import { nextOnlyKeep } from "./nextOnly";
 import type { MenuVia } from "./Graph";
 import { Icon } from "./Icon";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
+import { revealNode } from "./reveal";
 import { Shell, useIsPhone } from "./Shell";
 import { togglesForHit } from "./searchQuery";
 import { NODE_PARAM, replaceQuery, treeUrl } from "./urlState";
@@ -203,27 +204,29 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     },
     [server, nextOnly, treeHref],
   );
-  const jump = useCallback(
-    (id: number) => {
-      if (!nodesById.has(id)) {
-        showOnTree(id, shown);
-        return;
-      }
-      boardRef.current
-        ?.querySelector(`[data-node-id="${id}"]`)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      open(id);
-    },
-    [nodesById, shown, showOnTree, open],
-  );
+  // A pick stays on the board: show the card (its column, unfolded, paged in), glow it and
+  // open its details. A node that isn't on this board opens on the tree.
+  const jump = (id: number): void => {
+    if (!nodesById.has(id)) {
+      showOnTree(id, shown);
+      return;
+    }
+    const i = board.findIndex((c) => c.cards.some((x) => x.node.id === id));
+    const col = board[i];
+    if (col) {
+      const at = col.cards.findIndex((x) => x.node.id === id);
+      setLimits((l) => ({ ...l, [col.key]: Math.max(l[col.key] ?? CARD_PAGE, at + 1) }));
+      if (phone) chooseTab(col.key);
+      else if (collapsed.has(col.key)) toggleCollapsed(col.key);
+      revealNode(id);
+    }
+    open(id);
+  };
   // A search hit off the board goes to the tree with the Show switches it needs.
-  const pickHit = useCallback(
-    (hit: SearchHit) => {
-      if (nodesById.has(hit.id)) jump(hit.id);
-      else showOnTree(hit.id, togglesForHit(hit, shown) ?? shown);
-    },
-    [nodesById, shown, jump, showOnTree],
-  );
+  const pickHit = (hit: SearchHit): void => {
+    if (nodesById.has(hit.id)) jump(hit.id);
+    else showOnTree(hit.id, togglesForHit(hit, shown) ?? shown);
+  };
 
   let body: ReactElement;
   if (!server) {
@@ -303,6 +306,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
         treeHref={treeHref}
         onClose={closeDetail}
         onSelect={jump}
+        onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer" })}
       />
     ) : null;
 

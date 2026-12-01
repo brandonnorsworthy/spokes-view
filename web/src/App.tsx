@@ -196,7 +196,13 @@ export function App(): ReactElement {
   const [refreshing, setRefreshing] = useState(false);
   const [expandingAll, setExpandingAll] = useState(false);
   const [expandNote, setExpandNote] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
+  const [menu, setMenu] = useState<{
+    id: number;
+    x: number;
+    y: number;
+    via: MenuVia;
+    fromDetails?: boolean;
+  } | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
   const [activeArea, setActiveArea] = useState<number | null>(null);
   const focusSeq = useRef(0);
@@ -1004,6 +1010,7 @@ export function App(): ReactElement {
           setDetail(null);
         }}
         onSelect={select}
+        onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer", fromDetails: true })}
         onFocus={requestFocus}
         onToggle={(id) => void toggle(id)}
         server={server}
@@ -1219,7 +1226,16 @@ export function App(): ReactElement {
                   },
                 ]
               : []),
-            { label: "Show details", icon: "details" as const, onPick: () => select(menuNode.id) },
+            // The details' own button opened this menu: they are already showing.
+            ...(menu.fromDetails
+              ? []
+              : [
+                  {
+                    label: "Show details",
+                    icon: "details" as const,
+                    onPick: () => select(menuNode.id),
+                  },
+                ]),
             ...(menuNode.child_count > 0
               ? [
                   {

@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
@@ -35,6 +34,7 @@ import type { MenuVia } from "./Graph";
 import { kanbanUrl } from "./kanban";
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
+import { revealNode } from "./reveal";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
@@ -78,7 +78,6 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   useEffect(() => {
     replaceQuery((p) => withFilter(p, filter));
   }, [filter]);
-  const scrollTo = useRef<number | null>(null);
   /** A row's actions, from a long-press or right-click, and where they open. */
   const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -126,15 +125,6 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     document.title = `${title} · Spokes view`;
   }, [rootNode]);
 
-  // After a jump, scroll the row into view once it has rendered.
-  const selectedId = detail?.id;
-  useEffect(() => {
-    const id = scrollTo.current;
-    if (id === null) return;
-    scrollTo.current = null;
-    document.querySelector(`[data-row-id="${String(id)}"]`)?.scrollIntoView({ block: "center" });
-  }, [selectedId, rows]);
-
   const treeLink = server ? treeUrl(server, shown, nextOnly) : "/";
   // A node not in this list opens on the tree, which loads the branches down to it.
   const showOnTree = useCallback(
@@ -153,9 +143,10 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         showOnTree(id, shown);
         return;
       }
-      setCollapsed((c) => (row.ancestors.some((a) => c.has(a)) ? new Set() : c));
+      // Unfold the branches down to the row so it is drawn, then scroll to it and glow.
+      setCollapsed((c) => new Set([...c].filter((x) => !row.ancestors.includes(x))));
+      revealNode(id);
       openDetail(id);
-      scrollTo.current = id;
     },
     [outline, shown, openDetail, showOnTree],
   );
@@ -355,6 +346,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         onToggle={toggle}
         onClose={closeDetail}
         onSelect={openDetail}
+        onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer" })}
       />
     ) : null;
 
