@@ -650,10 +650,98 @@
   }
 }
 
+/* ---- a node's actions in a bottom sheet (long-press on touch) ---- */
+.action-list {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-3)) 0;
+}
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-4);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.action:hover,
+.action:focus-visible {
+  background: var(--bg-hover);
+}
+.action-icon {
+  display: flex;
+  width: 1.25rem;
+  color: var(--accent);
+}
+.action-text {
+  display: grid;
+  font-size: var(--fs-md);
+  font-weight: 550;
+}
+.action-text small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+/* ---- a short message at the bottom that fades by itself ---- */
+.toast {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  bottom: var(--sp-5);
+  transform: translateX(-50%);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  box-shadow: var(--lift);
+  pointer-events: none;
+  animation: toast-life 1.8s ease forwards;
+}
+@media (max-width: 760px) {
+  /* above the phone tab bar (the toast lives outside .shell, hence the fallback) */
+  .toast {
+    bottom: calc(var(--tab-h, 50px) + var(--sp-4) + env(safe-area-inset-bottom));
+  }
+}
+@keyframes toast-life {
+  0% {
+    opacity: 0;
+  }
+  10%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* a long-press opens actions: no text selection or the browser's own callout */
+.graph-svg,
+.card,
+.backlog .row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bottom-sheet,
   .bottom-sheet.open {
     transition: none;
+  }
+  .toast {
+    animation: none;
   }
   .shell-panel {
     animation: none;

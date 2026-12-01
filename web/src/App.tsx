@@ -19,16 +19,16 @@ import {
   type TreeQuery,
 } from "./api";
 import { areaOf, areaSlots } from "./areas";
-import { ContextMenu } from "./ContextMenu";
 import { DetailPanel, type DetailState } from "./DetailPanel";
 import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
-import { Graph, type Glow } from "./Graph";
+import { Graph, type Glow, type MenuVia } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
 import { trackedUrl } from "./tracked";
 import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
+import { copyActions, NodeActions } from "./NodeActions";
 import { nextOnlyKeep } from "./nextOnly";
 import { initialView, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
@@ -196,7 +196,7 @@ export function App(): ReactElement {
   const [refreshing, setRefreshing] = useState(false);
   const [expandingAll, setExpandingAll] = useState(false);
   const [expandNote, setExpandNote] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
   const [activeArea, setActiveArea] = useState<number | null>(null);
   const focusSeq = useRef(0);
@@ -976,7 +976,7 @@ export function App(): ReactElement {
         fitKey={fitKey}
         onSelect={select}
         onToggle={(id) => void toggle(id)}
-        onMenu={(id, x, y) => setMenu({ id, x, y })}
+        onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
         areaSlotOf={areaSlotOf}
         focusRequest={focusRequest}
         dimOutside={activeArea}
@@ -1197,25 +1197,29 @@ export function App(): ReactElement {
         }}
       />
       {menu && menuNode && (
-        <ContextMenu
+        <NodeActions
+          via={menu.via}
           x={menu.x}
           y={menu.y}
-          heading={`${spokeId(menuNode.id)} ${menuNode.title}`}
+          id={menuNode.id}
+          title={menuNode.title}
           onClose={closeMenu}
           items={[
             ...(menuNode.child_count > 0 && server
               ? [
                   {
                     label: "View Backlog",
+                    icon: "backlog" as const,
                     href: backlogUrl(server, menuNode.id, shown, undefined, nextOnly),
                   },
                   {
                     label: "View Kanban",
+                    icon: "board" as const,
                     href: kanbanUrl(server, menuNode.id, undefined, shown, nextOnly),
                   },
                 ]
               : []),
-            { label: "Show details", onPick: () => select(menuNode.id) },
+            { label: "Show details", icon: "details" as const, onPick: () => select(menuNode.id) },
             ...(menuNode.child_count > 0
               ? [
                   {
@@ -1223,18 +1227,33 @@ export function App(): ReactElement {
                       expanded.has(menuNode.id) && knownChildren(store, menuNode.id).length > 0
                         ? "Collapse branch"
                         : "Expand branch",
+                    icon: "expand" as const,
                     onPick: () => void toggle(menuNode.id),
                   },
-                  { label: "Expand all below", onPick: () => void expandAll(menuNode.id) },
+                  {
+                    label: "Expand all below",
+                    hint: "Open every level under it",
+                    icon: "expand" as const,
+                    onPick: () => void expandAll(menuNode.id),
+                  },
                 ]
               : []),
             ...(menuNode.id !== ROOT_ID && menuNode.child_count > 0
-              ? [{ label: "Isolate", onPick: () => isolate(menuNode.id) }]
+              ? [
+                  {
+                    label: "Isolate",
+                    hint: "Only this branch, with a way back",
+                    icon: "focus" as const,
+                    onPick: () => isolate(menuNode.id),
+                  },
+                ]
               : []),
             ...(menuNode.id !== ROOT_ID
               ? [
                   {
                     label: "Close others",
+                    hint: "Collapse every other branch",
+                    icon: "collapse" as const,
                     onPick: () => {
                       setExpanded(closeOthers(store, expanded, menuNode.id));
                       setExpandNote(null);
@@ -1243,6 +1262,7 @@ export function App(): ReactElement {
                   },
                 ]
               : []),
+            ...(server ? copyActions(server, menuNode) : []),
           ]}
         />
       )}

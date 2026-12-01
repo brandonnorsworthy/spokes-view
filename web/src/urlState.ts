@@ -94,6 +94,18 @@ export function withIsolate(params: URLSearchParams, id: number | null): void {
   else params.delete(ISOLATE_PARAM);
 }
 
+/** The tree page on `server`, centred on node `id`; the root gives the plain tree. */
+export function nodeTreeUrl(server: string, id: number): string {
+  const q = new URLSearchParams({ server });
+  if (id !== 1) q.set(NODE_PARAM, String(id));
+  return `/?${q.toString()}`;
+}
+
+/** The tree page on `server`, centred on node `id` and laid out from it alone (isolated). */
+export function isolateUrl(server: string, id: number): string {
+  return `${nodeTreeUrl(server, id)}&${ISOLATE_PARAM}=${String(id)}`;
+}
+
 /** Rewrites the current URL's query in place (no history entry). */
 export function replaceQuery(update: (params: URLSearchParams) => void): void {
   const url = new URL(window.location.href);

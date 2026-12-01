@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   filterFrom,
   isolateFrom,
+  isolateUrl,
   nextFrom,
   nodeFrom,
+  nodeTreeUrl,
   shownFrom,
   withFilter,
   withIsolate,
@@ -113,5 +115,15 @@ describe("isolate in the URL", () => {
     withIsolate(p, 7);
     withIsolate(p, null);
     expect(p.toString()).toBe("server=Home");
+  });
+});
+
+describe("links to the tree", () => {
+  it("centres the tree on a node, or gives the plain tree for the root", () => {
+    expect(nodeTreeUrl("My Home", 96)).toBe("/?server=My+Home&node=96");
+    expect(nodeTreeUrl("Home", 1)).toBe("/?server=Home");
+  });
+  it("isolates a node's branch", () => {
+    expect(isolateUrl("My Home", 96)).toBe("/?server=My+Home&node=96&isolate=96");
   });
 });

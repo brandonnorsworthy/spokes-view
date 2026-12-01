@@ -31,9 +31,11 @@ import {
   clock,
 } from "./format";
 import { FindBox } from "./FindBox";
+import type { MenuVia } from "./Graph";
 import { kanbanUrl } from "./kanban";
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
+import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
 import { Shell } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import { ROOT_ID } from "./treeStore";
@@ -77,6 +79,9 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     replaceQuery((p) => withFilter(p, filter));
   }, [filter]);
   const scrollTo = useRef<number | null>(null);
+  /** A row's actions, from a long-press or right-click, and where they open. */
+  const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   const outline = useMemo(() => (data ? buildOutline(data) : []), [data]);
   const keep = useMemo(
@@ -100,6 +105,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     return m;
   }, [data, rootId]);
   const rootNode = nodesById.get(rootId);
+  const menuNode = menu ? nodesById.get(menu.id) : undefined;
   const today = data?.today ?? "";
   const filtering = isFiltering(filter);
 
@@ -225,6 +231,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
               kids={childrenOf.get(r.node.id) ?? []}
               onToggle={toggle}
               onOpen={openDetail}
+              onMenu={(x, y, via) => setMenu({ id: r.node.id, x, y, via })}
             />
           </li>
         ))}
@@ -318,6 +325,17 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         </div>
       )}
       <div className="bl-scroll">{body}</div>
+      {menu && menuNode && server && (
+        <NodeActions
+          via={menu.via}
+          x={menu.x}
+          y={menu.y}
+          id={menuNode.id}
+          title={menuNode.title}
+          onClose={closeMenu}
+          items={linkActions(server, menuNode)}
+        />
+      )}
     </>
   );
 
@@ -390,6 +408,7 @@ function BacklogRow({
   kids,
   onToggle,
   onOpen,
+  onMenu,
 }: {
   row: Row;
   today: string;
@@ -399,7 +418,10 @@ function BacklogRow({
   kids: ViewNode[];
   onToggle: (id: number) => void;
   onOpen: (id: number) => void;
+  /** A long-press or right-click on the row, at a point in viewport pixels. */
+  onMenu: (x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
+  const menu = useNodeMenu(onMenu);
   const n = row.node;
   const ms = markers(n, today);
   const prio = n.effective_priority;
@@ -409,6 +431,7 @@ function BacklogRow({
     <div
       className={`row ${n.deferred ? "deferred" : ""} ${selected ? "selected" : ""} ${isEpic(n) ? "epic" : ""}`}
       data-row-id={n.id}
+      data-node-id={n.id}
       data-status={n.status}
       style={{ paddingLeft: `${row.depth * 1.25 + 0.4}rem`, "--depth": row.depth } as CSSProperties}
     >
@@ -425,7 +448,7 @@ function BacklogRow({
       ) : (
         <span className="twisty" aria-hidden="true" />
       )}
-      <button type="button" className="row-main" onClick={() => onOpen(n.id)}>
+      <button type="button" className="row-main" onClick={() => onOpen(n.id)} {...menu}>
         {progress ? (
           <ProgressRing done={progress.done} total={progress.total} />
         ) : (

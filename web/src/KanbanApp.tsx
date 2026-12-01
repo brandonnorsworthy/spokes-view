@@ -28,7 +28,9 @@ import {
 } from "./kanban";
 import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
+import type { MenuVia } from "./Graph";
 import { Icon } from "./Icon";
+import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
 import { Shell, useIsPhone } from "./Shell";
 import { togglesForHit } from "./searchQuery";
 import { NODE_PARAM, replaceQuery, treeUrl } from "./urlState";
@@ -82,6 +84,9 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   } = useSubtree(server, rootId);
   const areas = useAreas(server);
   const boardRef = useRef<HTMLDivElement>(null);
+  /** A card's actions, from a long-press or right-click, and where they open. */
+  const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   const [group, setGroup] = useState<Grouping>(() => groupingFrom(window.location.search));
   const changeGroup = (next: Grouping): void => {
@@ -178,6 +183,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     landed.current = group;
   });
   const rootNode = nodesById.get(rootId);
+  const menuNode = menu ? nodesById.get(menu.id) : undefined;
   const total = board.reduce((sum, c) => sum + c.cards.length, 0);
   const today = data?.today ?? "";
   const treeHref = server ? treeUrl(server, shown, nextOnly) : "/";
@@ -274,6 +280,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
               onToggleCollapsed={() => toggleCollapsed(col.key)}
               limit={limits[col.key] ?? CARD_PAGE}
               onShowMore={() => showMore(col.key)}
+              onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
             />
           ))}
         </div>
@@ -372,6 +379,17 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
             </div>
           )}
           {body}
+          {menu && menuNode && server && (
+            <NodeActions
+              via={menu.via}
+              x={menu.x}
+              y={menu.y}
+              id={menuNode.id}
+              title={menuNode.title}
+              onClose={closeMenu}
+              items={linkActions(server, menuNode)}
+            />
+          )}
         </>
       }
     />
@@ -436,6 +454,7 @@ function BoardColumn({
   onToggleCollapsed,
   limit,
   onShowMore,
+  onMenu,
 }: {
   col: Column;
   group: Grouping;
@@ -448,6 +467,7 @@ function BoardColumn({
   onToggleCollapsed: () => void;
   limit: number;
   onShowMore: () => void;
+  onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
   if (collapsed) {
     return (
@@ -513,6 +533,7 @@ function BoardColumn({
                 kids={kidsOf.get(c.node.id) ?? []}
                 selected={c.node.id === selectedId}
                 onOpen={onOpen}
+                onMenu={(x, y, via) => onMenu(c.node.id, x, y, via)}
               />
             </li>
           ))}
@@ -533,13 +554,17 @@ function KanbanCard({
   kids,
   selected,
   onOpen,
+  onMenu,
 }: {
   card: Card;
   today: string;
   kids: ViewNode[];
   selected: boolean;
   onOpen: (id: number) => void;
+  /** A long-press or right-click on the card, at a point in viewport pixels. */
+  onMenu: (x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
+  const menu = useNodeMenu(onMenu);
   const n = card.node;
   const ms = markers(n, today);
   const prio = n.effective_priority;
@@ -553,6 +578,7 @@ function KanbanCard({
       data-node-id={n.id}
       aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(n.id)}
+      {...menu}
     >
       {card.path.length > 0 && (
         <span className="card-path">{card.path.map((p) => p.title).join(" / ")}</span>
