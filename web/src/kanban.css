@@ -394,9 +394,31 @@
   .kb-group-label {
     display: none;
   }
+  /* Every column side by side, each the board's full width: a swipe snaps to the next one.
+     The board fills the rest of the main area, and each column scrolls on its own. */
   .board {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    padding: var(--sp-3);
+    display: flex;
+    gap: 0;
+    padding: 0;
+    min-height: 0;
+    align-items: stretch;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .board::-webkit-scrollbar {
+    display: none;
+  }
+  .column {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    padding: var(--sp-3) var(--sp-3) var(--sp-5);
   }
 }

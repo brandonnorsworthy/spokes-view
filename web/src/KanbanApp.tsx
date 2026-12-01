@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -93,8 +94,8 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     });
   };
 
-  // Phones show one column at a time behind tabs; wide screens show them all, and any can
-  // fold to a strip. Big columns show CARD_PAGE cards at a time.
+  // Phones show one column at a time (tabs above, swipe between); wide screens show them
+  // all, and any can fold to a strip. Big columns show CARD_PAGE cards at a time.
   const phone = useIsPhone();
   /** The phone column the URL or a tab asked for; `initialColumn` falls back when the board lacks it. */
   const [requested, setRequested] = useState<string | null>(() =>
@@ -106,9 +107,17 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   );
   /** Cards shown per column key, CARD_PAGE when absent. */
   const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
+  /** Makes `key` the phone column and writes it to the URL; does not scroll the board. */
   const chooseColumn = (key: string): void => {
     setRequested(key);
     replaceQuery((p) => p.set(COLUMN_PARAM, key));
+  };
+  /** Scrolls the phone board to column `i`; smooth unless the user prefers reduced motion. */
+  const showColumn = (i: number, smooth: boolean): void => {
+    const el = boardRef.current;
+    if (!el) return;
+    const animate = smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ left: i * el.clientWidth, behavior: animate ? "smooth" : "auto" });
   };
   const toggleCollapsed = (key: string): void => {
     const next = new Set(collapsed);
@@ -142,6 +151,32 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     return cols.map((c) => ({ ...c, cards: c.cards.filter((k) => keep.has(k.node.id)) }));
   }, [data, shown, group, nextOnly, rootId]);
   const activeKey = initialColumn(board, requested);
+  // A swipe that settles on another column makes it the active one.
+  const onBoardScroll = (): void => {
+    const el = boardRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const key = board[Math.round(el.scrollLeft / el.clientWidth)]?.key;
+    if (key && key !== activeKey) chooseColumn(key);
+  };
+  const chooseTab = (key: string): void => {
+    chooseColumn(key);
+    showColumn(
+      board.findIndex((c) => c.key === key),
+      true,
+    );
+  };
+  // Land on the active column without animating when the board (re)appears on a phone.
+  const landed = useRef<Grouping | null>(null);
+  useLayoutEffect(() => {
+    if (!phone) {
+      landed.current = null;
+      return;
+    }
+    if (landed.current === group || !boardRef.current || board.length === 0) return;
+    const i = board.findIndex((c) => c.key === activeKey);
+    if (i >= 0) showColumn(i, false);
+    landed.current = group;
+  });
   const rootNode = nodesById.get(rootId);
   const total = board.reduce((sum, c) => sum + c.cards.length, 0);
   const today = data?.today ?? "";
@@ -206,15 +241,15 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       </Message>
     );
   } else {
-    const columns = phone ? board.filter((c) => c.key === activeKey) : board;
     body = (
       <>
         {phone && (
-          <ColumnTabs board={board} group={group} activeKey={activeKey} onChoose={chooseColumn} />
+          <ColumnTabs board={board} group={group} activeKey={activeKey} onChoose={chooseTab} />
         )}
         <div
           className="board"
           ref={boardRef}
+          onScroll={phone ? onBoardScroll : undefined}
           style={
             phone
               ? undefined
@@ -225,7 +260,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
                 }
           }
         >
-          {columns.map((col) => (
+          {board.map((col) => (
             <BoardColumn
               key={col.key}
               col={col}
@@ -343,7 +378,10 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   );
 }
 
-/** One tab per column on a phone: its label and count; the chosen one is shown below. */
+const tabId = (key: string): string => `col-tab-${key}`;
+const panelId = (key: string): string => `col-panel-${key}`;
+
+/** One tab per column on a phone: its label and count; the board below scrolls to the chosen one. */
 function ColumnTabs({
   board,
   group,
@@ -369,6 +407,8 @@ function ColumnTabs({
           key={col.key}
           type="button"
           role="tab"
+          id={tabId(col.key)}
+          aria-controls={panelId(col.key)}
           className="col-tab"
           data-group={group}
           data-key={col.key}
@@ -439,8 +479,9 @@ function BoardColumn({
       className="column"
       data-group={group}
       data-key={col.key}
-      aria-label={col.label}
-      role={phone ? "tabpanel" : undefined}
+      {...(phone
+        ? { role: "tabpanel", id: panelId(col.key), "aria-labelledby": tabId(col.key) }
+        : { "aria-label": col.label })}
     >
       {!phone && (
         <h2>
