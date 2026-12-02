@@ -249,3 +249,11 @@ One commit per step, plus 0.17.0:
 - Real touch on an iPhone: long press, both swipes, the release-click guard. This is Brandon's iPhone check.
 - The copy fallback on a real plain-HTTP origin. It was tested by forcing `isSecureContext` false.
 - The reduced-motion rules.
+
+### Delivery (2026-12-01 to 2026-12-02)
+
+- **Fork PR:** [ogl33t/spokes-view#9](https://github.com/ogl33t/spokes-view/pull/9), triaged risk:full (size), approved by Brandon, fast-forwarded to `main` at `818b923`; branch deleted.
+- **Release:** `ci` and `release` green; image `ghcr.io/ogl33t/spokes-view:sha-818b923`.
+- **Deploy:** stacks `365cb6c` "spokes: deploy sha-818b923". Git Sync served the new bundle (`index-DQH14Nsn.js`) about 3.5 minutes after the push.
+- **Production check** on `http://kdev3:10060`, with the same scripts pointed at production: the SPOKE-389 regression and every step's check pass, with the same numbers as the local run. On plain HTTP `navigator.clipboard` is absent, so Copy uses the textarea fallback; the toast shows, but the script cannot read the clipboard back.
+- **Fork docs:** the README feature list was rewritten for the Workbench as shipped (it still said "stage" and named a `TypeStageChips.tsx` that does not exist, and had lost the Replay, Tracked and action bullets).
