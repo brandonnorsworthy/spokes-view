@@ -191,7 +191,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
 
   useEffect(() => {
     const title = rootNode ? `${rootNode.title} · Kanban` : "Kanban";
-    document.title = `${title} · Spokes view`;
+    document.title = `${title} · Spokes View`;
   }, [rootNode]);
 
   // A node not on this board opens on the tree, which loads the branches down to it.

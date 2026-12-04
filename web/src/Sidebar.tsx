@@ -200,7 +200,9 @@ export function Sidebar({
     <nav className="side" aria-label="Spokes">
       <a className="side-brand" href={links.tree}>
         <BrandMark />
-        <span className="wordmark">Spokes view</span>
+        <span className="wordmark">
+          Spokes <span className="wordmark-accent">View</span>
+        </span>
       </a>
 
       <div className="side-find">{find}</div>

@@ -122,7 +122,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
 
   useEffect(() => {
     const title = rootNode ? `${rootNode.title} · Backlog` : "Backlog";
-    document.title = `${title} · Spokes view`;
+    document.title = `${title} · Spokes View`;
   }, [rootNode]);
 
   const treeLink = server ? treeUrl(server, shown, nextOnly) : "/";
