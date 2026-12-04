@@ -120,3 +120,29 @@ export function visibleRows(rows: Row[], collapsed: ReadonlySet<number>, filter:
   }
   return rows.filter((r) => keep.has(r.node.id));
 }
+
+/** The ids of `id` and every row beneath it that has children of its own. */
+function branchParents(rows: Row[], id: number): number[] {
+  return rows
+    .filter((r) => r.hasRows && (r.node.id === id || r.ancestors.includes(id)))
+    .map((r) => r.node.id);
+}
+
+/** `collapsed` with the whole branch at `id` opened; other branches keep their state. */
+export function expandBelow(rows: Row[], collapsed: ReadonlySet<number>, id: number): Set<number> {
+  const next = new Set(collapsed);
+  next.delete(id);
+  for (const r of rows) if (r.ancestors.includes(id)) next.delete(r.node.id);
+  return next;
+}
+
+/** `collapsed` with `id` and every parent row beneath it folded; other branches untouched. */
+export function collapseBelow(
+  rows: Row[],
+  collapsed: ReadonlySet<number>,
+  id: number,
+): Set<number> {
+  const next = new Set(collapsed);
+  for (const p of branchParents(rows, id)) next.add(p);
+  return next;
+}

@@ -3,6 +3,8 @@ import {
   backlogRootFrom,
   backlogUrl,
   buildOutline,
+  collapseBelow,
+  expandBelow,
   matches,
   NO_FILTER,
   visibleRows,
@@ -193,5 +195,40 @@ describe("visibleRows", () => {
       expect(ids({ text: "feat", type: "feature", refinement: "any" })).toEqual([2, 3]);
       expect(ids({ text: "bug", type: "feature", refinement: "any" })).toEqual([]);
     });
+  });
+});
+
+describe("expand and collapse below", () => {
+  // 2 > (3 > (4 > 5), 6), 7 > 8, 9 (leaf)
+  const rows = buildOutline(
+    slice(1, [
+      node(1, null),
+      node(2, 1),
+      node(3, 2),
+      node(4, 3),
+      node(5, 4),
+      node(6, 2),
+      node(7, 1),
+      node(8, 7),
+      node(9, 1),
+    ]),
+  );
+
+  it("collapseBelow folds the row and its nested parents, not other branches", () => {
+    expect([...collapseBelow(rows, new Set(), 2)].sort()).toEqual([2, 3, 4]);
+    expect([...collapseBelow(rows, new Set([7]), 3)].sort()).toEqual([3, 4, 7]);
+  });
+
+  it("expandBelow opens the row and every descendant, keeping other branches", () => {
+    expect([...expandBelow(rows, new Set([2, 3, 4, 7]), 2)]).toEqual([7]);
+    expect([...expandBelow(rows, new Set([2, 3, 4]), 3)].sort()).toEqual([2]);
+  });
+
+  it("leaf rows are a no-op and inputs are not mutated", () => {
+    const c = new Set([2, 7]);
+    expect(collapseBelow(rows, c, 9)).toEqual(c);
+    expect(expandBelow(rows, c, 9)).toEqual(c);
+    collapseBelow(rows, c, 3);
+    expect([...c]).toEqual([2, 7]);
   });
 });

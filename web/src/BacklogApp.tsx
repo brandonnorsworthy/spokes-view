@@ -10,6 +10,8 @@ import {
 import {
   backlogUrl,
   buildOutline,
+  collapseBelow,
+  expandBelow,
   isFiltering,
   NO_FILTER,
   visibleRows,
@@ -115,6 +117,29 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
       return next;
     });
   }, []);
+  const menuItems = useMemo(() => {
+    if (!menuNode || !server) return [];
+    const row = outline.find((r) => r.node.id === menuNode.id);
+    return [
+      ...linkActions(server, menuNode),
+      ...(row?.hasRows
+        ? [
+            {
+              label: "Expand all below",
+              hint: "Open every level under it",
+              icon: "expand" as const,
+              onPick: () => setCollapsed((c) => expandBelow(outline, c, menuNode.id)),
+            },
+            {
+              label: "Collapse all below",
+              hint: "Fold it and every level under it",
+              icon: "collapse" as const,
+              onPick: () => setCollapsed((c) => collapseBelow(outline, c, menuNode.id)),
+            },
+          ]
+        : []),
+    ];
+  }, [menuNode, server, outline]);
   const collapseAll = useCallback(
     () => setCollapsed(new Set(outline.filter((r) => r.hasRows).map((r) => r.node.id))),
     [outline],
@@ -324,7 +349,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
           id={menuNode.id}
           title={menuNode.title}
           onClose={closeMenu}
-          items={linkActions(server, menuNode)}
+          items={menuItems}
         />
       )}
     </>
