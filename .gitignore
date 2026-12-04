@@ -18,3 +18,7 @@
 .vscode/
 *.swp
 .DS_Store
+
+# Screenshot captures (docs/screenshots/shoot.mjs output) and Python caches
+docs/screenshots/out/
+__pycache__/
