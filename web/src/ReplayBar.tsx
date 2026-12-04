@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { BottomSheet } from "./BottomSheet";
 import { formatInstant, spokeId } from "./format";
 import { Icon } from "./Icon";
 import { CHANGES } from "./replay";
-import { Sheet } from "./Sheet";
-import { usePhone } from "./usePhone";
-import { Segmented, Toggle } from "./ViewOptions";
+import { useIsPhone } from "./Shell";
 
 export const SPEEDS = [1, 4, 16] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -33,6 +32,9 @@ export interface ReplayBarProps {
   onExit: () => void;
 }
 
+const TRUNCATED_NOTE =
+  "This history is very large: only its first part was loaded, so the replay ends early.";
+
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
@@ -41,16 +43,26 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el.isContentEditable;
 }
 
+/** A key pressed inside a dialog (a sheet, find) belongs to that dialog. */
+function inDialog(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="dialog"]') !== null;
+}
+
+/**
+ * The replay controls over the tree. Desktop: a floating bar at the top with every
+ * control. Phone: a bar docked above the tab bar; jumps, the speed list, the glow switch
+ * and the colour key are in a sheet behind "more".
+ */
 export function ReplayBar(p: ReplayBarProps): ReactElement {
   const { step, total, playing, onStep, onPlay, onExit } = p;
-  const phone = usePhone();
+  const phone = useIsPhone();
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Space plays and pauses, arrows step, Home and End jump; Escape leaves replay.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The phone sheet is a modal and handles its own keys.
-      if (moreOpen || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (moreOpen || isTyping(e.target) || inDialog(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as Element | null)?.closest("[data-id]") && e.key === " ") return;
       if (e.key === " ") {
         e.preventDefault();
@@ -82,6 +94,7 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
       ? `before ${formatInstant(p.firstAt, p.timeZone)}`
       : "";
   if (phone) return <PhoneBar p={p} when={when} moreOpen={moreOpen} setMoreOpen={setMoreOpen} />;
+  const what = step === 0 ? "the start" : p.caption;
   return (
     <section className="replay" aria-label="Replay">
       <div className="replay-row">
@@ -91,7 +104,7 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
         <div className="replay-controls" role="group" aria-label="Playback">
           <button
             type="button"
-            className="btn icon"
+            className="icon-btn replay-glyph"
             title="Back to the start (Home)"
             aria-label="Back to the start"
             onClick={() => {
@@ -104,7 +117,7 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
           </button>
           <button
             type="button"
-            className="btn icon"
+            className="icon-btn replay-glyph"
             title="Step back (←)"
             aria-label="Step back"
             onClick={() => {
@@ -115,22 +128,10 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
           >
             ◀
           </button>
+          <PlayButton p={p} className="icon-btn replay-glyph replay-play" />
           <button
             type="button"
-            className="btn icon play"
-            title={playing ? "Pause (Space)" : "Play (Space)"}
-            aria-label={playing ? "Pause" : "Play"}
-            onClick={() => {
-              if (!playing && step >= total) onStep(0);
-              onPlay(!playing);
-            }}
-            disabled={total === 0}
-          >
-            {playing ? "⏸" : "▶"}
-          </button>
-          <button
-            type="button"
-            className="btn icon"
+            className="icon-btn replay-glyph"
             title="Step forward (→)"
             aria-label="Step forward"
             onClick={() => {
@@ -143,7 +144,7 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
           </button>
           <button
             type="button"
-            className="btn icon"
+            className="icon-btn replay-glyph"
             title="Jump to now (End)"
             aria-label="Jump to now"
             onClick={() => {
@@ -175,62 +176,94 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
           Exit replay
         </button>
       </div>
-      <input
-        className="replay-scrub"
-        type="range"
-        min={0}
-        max={total}
-        step={1}
-        value={step}
-        aria-label="Position in the history"
-        aria-valuetext={`step ${String(step)} of ${String(total)}${when ? `, ${when}` : ""}`}
-        onChange={(e) => {
-          onPlay(false);
-          onStep(Number(e.target.value));
-        }}
-      />
+      <Scrubber p={p} when={when} />
       <div className="replay-caption" aria-live={playing ? "off" : "polite"}>
         <span className="replay-pos">
           {String(step)}/{String(total)}
         </span>
         <span className="replay-when">{when}</span>
         {p.agent && <span className="replay-agent">{p.agent}</span>}
-        <span className="replay-what">{step === 0 ? "the start" : p.caption}</span>
+        <span className="replay-what" title={what}>
+          {what}
+        </span>
       </div>
       <div className="replay-foot">
-        <ul className="replay-key" aria-label="Glow colours">
-          {CHANGES.map((c) => (
-            <li key={c.change}>
-              <span className={`key-dot c-${c.change}`} aria-hidden="true" />
-              {c.label}
-            </li>
-          ))}
-        </ul>
+        <GlowKey />
         <label
           className="replay-option"
           title="The blurred glow at 4× and 16× too. It can make playback choppy on slower machines."
         >
           <input
             type="checkbox"
+            role="switch"
+            className="switch"
             checked={p.fullGlow}
             onChange={(e) => p.onFullGlow(e.target.checked)}
           />
           Full glow at 4×/16×
         </label>
       </div>
-      {p.truncated && (
-        <div className="replay-note">
-          This history is very large: only its first part was loaded, so the replay ends early.
-        </div>
-      )}
+      {p.truncated && <div className="replay-note">{TRUNCATED_NOTE}</div>}
     </section>
+  );
+}
+
+/** Play or pause; playing again from the end starts over. */
+function PlayButton({ p, className }: { p: ReplayBarProps; className: string }): ReactElement {
+  const { step, total, playing, onStep, onPlay } = p;
+  return (
+    <button
+      type="button"
+      className={className}
+      title={playing ? "Pause (Space)" : "Play (Space)"}
+      aria-label={playing ? "Pause" : "Play"}
+      onClick={() => {
+        if (!playing && step >= total) onStep(0);
+        onPlay(!playing);
+      }}
+      disabled={total === 0}
+    >
+      {playing ? "⏸" : "▶"}
+    </button>
+  );
+}
+
+function Scrubber({ p, when }: { p: ReplayBarProps; when: string }): ReactElement {
+  return (
+    <input
+      className="replay-scrub"
+      type="range"
+      min={0}
+      max={p.total}
+      step={1}
+      value={p.step}
+      aria-label="Position in the history"
+      aria-valuetext={`step ${String(p.step)} of ${String(p.total)}${when ? `, ${when}` : ""}`}
+      onChange={(e) => {
+        p.onPlay(false);
+        p.onStep(Number(e.target.value));
+      }}
+    />
+  );
+}
+
+function GlowKey(): ReactElement {
+  return (
+    <ul className="replay-key" aria-label="Glow colours">
+      {CHANGES.map((c) => (
+        <li key={c.change}>
+          <span className={`key-dot c-${c.change}`} aria-hidden="true" />
+          {c.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 /**
  * The phone's bar: docked above the tab bar, with a scrubber and big touch targets. What
- * does not fit (jump to start or end, the speed as segments, the glow switch, the colour
- * key) is in a sheet behind the "more" button.
+ * does not fit (jump to start or end, the speed list, the glow switch, the colour key) is
+ * in a sheet behind the "more" button.
  */
 function PhoneBar({
   p,
@@ -249,27 +282,14 @@ function PhoneBar({
   const nextSpeed = SPEEDS[(SPEEDS.indexOf(p.speed) + 1) % SPEEDS.length] ?? SPEEDS[0];
   return (
     <>
-      <section className="replay replay-phone" aria-label="Replay" data-covers-graph>
+      <section className="replay replay-phone" aria-label="Replay">
         <div className="rp-caption" aria-live={playing ? "off" : "polite"}>
           <span className="rp-what">{line}</span>
           <span className="rp-pos">
             {String(step)} / {String(total)}
           </span>
         </div>
-        <input
-          className="replay-scrub"
-          type="range"
-          min={0}
-          max={total}
-          step={1}
-          value={step}
-          aria-label="Position in the history"
-          aria-valuetext={`step ${String(step)} of ${String(total)}${when ? `, ${when}` : ""}`}
-          onChange={(e) => {
-            onPlay(false);
-            onStep(Number(e.target.value));
-          }}
-        />
+        <Scrubber p={p} when={when} />
         <div className="rp-row">
           <button
             type="button"
@@ -283,18 +303,7 @@ function PhoneBar({
           >
             ◀
           </button>
-          <button
-            type="button"
-            className="rp-btn rp-play"
-            aria-label={playing ? "Pause" : "Play"}
-            onClick={() => {
-              if (!playing && step >= total) onStep(0);
-              onPlay(!playing);
-            }}
-            disabled={total === 0}
-          >
-            {playing ? "⏸" : "▶"}
-          </button>
+          <PlayButton p={p} className="rp-btn rp-play" />
           <button
             type="button"
             className="rp-btn"
@@ -320,6 +329,8 @@ function PhoneBar({
             className="rp-btn"
             aria-label="More replay options"
             aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            aria-controls="replay-options"
             onClick={() => setMoreOpen(true)}
           >
             <Icon name="more" />
@@ -328,63 +339,64 @@ function PhoneBar({
             <Icon name="close" />
           </button>
         </div>
-        {p.truncated && (
-          <div className="replay-note">
-            This history is very large: only its first part was loaded, so the replay ends early.
-          </div>
-        )}
+        {p.truncated && <div className="replay-note">{TRUNCATED_NOTE}</div>}
       </section>
-      {moreOpen && (
-        <Sheet label="Replay options" onClose={() => setMoreOpen(false)} className="replay-sheet">
-          <div className="rs-head">Replay · {p.scope}</div>
-          <div className="rs-jump">
-            <button
-              type="button"
-              className="btn"
-              disabled={step === 0}
-              onClick={() => {
-                onPlay(false);
-                onStep(0);
-              }}
-            >
-              ⏮ Start
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={step >= total}
-              onClick={() => {
-                onPlay(false);
-                onStep(total);
-              }}
-            >
-              End ⏭
-            </button>
-          </div>
-          <Segmented
-            label="Speed"
-            value={String(p.speed)}
-            options={SPEEDS.map((s) => [String(s), `${String(s)}×`] as const)}
-            onChange={(v) => {
-              const s = SPEEDS.find((x) => String(x) === v);
-              if (s) p.onSpeed(s);
+      <BottomSheet
+        id="replay-options"
+        open={moreOpen}
+        title="Replay options"
+        onClose={() => setMoreOpen(false)}
+      >
+        <div className="rs-head">Replay · {p.scope}</div>
+        <div className="rs-jump">
+          <button
+            type="button"
+            className="btn"
+            disabled={step === 0}
+            onClick={() => {
+              onPlay(false);
+              onStep(0);
             }}
-          />
-          <Toggle
-            label="Full glow at 4×/16×"
+          >
+            ⏮ Start
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={step >= total}
+            onClick={() => {
+              onPlay(false);
+              onStep(total);
+            }}
+          >
+            End ⏭
+          </button>
+        </div>
+        <div className="rs-speed" role="group" aria-label="Speed">
+          {SPEEDS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              className="btn"
+              aria-pressed={p.speed === s}
+              onClick={() => p.onSpeed(s)}
+            >
+              {s}×
+            </button>
+          ))}
+        </div>
+        <label className="side-switch">
+          <span>Full glow at 4×/16×</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
             checked={p.fullGlow}
             onChange={() => p.onFullGlow(!p.fullGlow)}
           />
-          <ul className="replay-key" aria-label="Glow colours">
-            {CHANGES.map((c) => (
-              <li key={c.change}>
-                <span className={`key-dot c-${c.change}`} aria-hidden="true" />
-                {c.label}
-              </li>
-            ))}
-          </ul>
-        </Sheet>
-      )}
+        </label>
+        <GlowKey />
+      </BottomSheet>
     </>
   );
 }

@@ -1,0 +1,753 @@
+/* ---- page frame: sidebar | main | docked panel ---- */
+.shell {
+  --side-w: 248px;
+  --top-h: 52px;
+  --tab-h: 50px;
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "side main panel";
+  height: 100%;
+  overflow: hidden;
+}
+.shell-side {
+  grid-area: side;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-2);
+  border-right: 1px solid var(--line);
+}
+.shell-main {
+  grid-area: main;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.shell-panel {
+  grid-area: panel;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+.shell-panel > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* phone-only chrome */
+.shell-top,
+.shell-tabs,
+.shell-find {
+  display: none;
+}
+
+/* ---- the logo: a gradient tile around a hub ---- */
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-ctl);
+  background: conic-gradient(
+    from 200deg,
+    var(--accent),
+    var(--waiting),
+    var(--next),
+    var(--accent)
+  );
+}
+.brand-mark-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+/* ---- sidebar ---- */
+.side {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-height: 0;
+  padding: var(--sp-4) var(--sp-3);
+  overflow-y: auto;
+}
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-2);
+  color: inherit;
+  text-decoration: none;
+}
+.side-brand:hover .wordmark {
+  text-decoration: underline;
+}
+.side-brand .wordmark {
+  font-family: var(--font-mono);
+  font-stretch: 112.5%;
+  font-weight: 600;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+}
+.side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-heading {
+  margin: 0;
+  padding: 0 var(--sp-3) var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  background: none;
+  border: 0;
+  border-radius: var(--r-ctl);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.side-item:hover {
+  background: var(--bg-hover);
+}
+.side-item.on {
+  background: var(--bg-3);
+  font-weight: 600;
+}
+.side-item[aria-disabled="true"] {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+.side-item[aria-disabled="true"]:hover {
+  background: none;
+}
+.view-icon {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.view-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.side-item:not(.on) .view-icon {
+  color: var(--muted);
+}
+.area-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.area-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-count {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.side-show {
+  gap: var(--sp-1);
+}
+.side-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+}
+.side-server {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.side-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.side-picker select {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--bg);
+}
+.side-updated {
+  min-height: 1em;
+  margin: 0;
+  padding: 0 var(--sp-1);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.side .refresh.busy svg,
+.bottom-sheet .refresh.busy svg {
+  animation: side-spin 0.9s linear infinite;
+}
+@keyframes side-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- find box ---- */
+.find {
+  position: relative;
+}
+.find-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  color: var(--muted);
+  cursor: text;
+}
+.find-field:hover {
+  border-color: var(--rim);
+}
+.find-field:focus-within {
+  border-color: var(--accent);
+}
+.find-field > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.find-field input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: calc(var(--ctl-h) - 2px);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  outline: none;
+}
+.find-field input::placeholder {
+  color: var(--muted);
+}
+.find-key {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.find.open .find-key {
+  visibility: hidden;
+}
+.find-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + var(--sp-1));
+  /* as wide as the box: the sidebar scrolls, so anything wider is clipped */
+  left: 0;
+  right: 0;
+  padding: var(--sp-1);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  box-shadow: var(--lift);
+  max-height: min(70vh, 34rem);
+  overflow-y: auto;
+}
+.find-pop[hidden] {
+  display: none;
+}
+.find-pop ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.find-hit {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-ctl);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.find-hit[aria-selected="true"] {
+  background: var(--bg-hover);
+}
+.find-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.find-hit-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-hit-id {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+/* a server hit: title, path and matched keywords on separate lines */
+.find-hit.rich {
+  align-items: flex-start;
+  padding-block: var(--sp-1);
+}
+.find-hit.rich > .find-dot {
+  margin-top: 6px;
+}
+.find-hit-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.find-hit-main > .find-hit-title {
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.find-hit-path {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-idbadge {
+  display: inline-block;
+  margin-right: var(--sp-1);
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-ctl);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+.find-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.find-chip {
+  padding: 0 6px;
+  background: var(--bg-3);
+  border-radius: var(--r-ctl);
+  color: var(--text);
+}
+.find-more .find-hit-title {
+  color: var(--accent);
+}
+.find-empty,
+.find-note {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.find-note {
+  border-top: 1px solid var(--line);
+  margin-top: var(--sp-1);
+}
+
+/* ---- bottom sheet: a modal that slides up from the bottom edge ---- */
+.bottom-sheet-backdrop {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+}
+.bottom-sheet-backdrop[hidden] {
+  display: none;
+}
+.bottom-sheet {
+  position: fixed;
+  z-index: 46;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  box-shadow: var(--lift);
+  transform: translateY(105%);
+  visibility: hidden;
+  transition:
+    transform 0.2s ease,
+    visibility 0s linear 0.2s;
+}
+.bottom-sheet.open {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 0.2s ease,
+    visibility 0s;
+}
+.bottom-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+.bottom-sheet-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.bottom-sheet-done {
+  min-height: 44px;
+}
+.bottom-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-height: 0;
+  padding: var(--sp-4) var(--sp-3) var(--sp-5);
+  overflow-y: auto;
+}
+.bottom-sheet .side-item,
+.bottom-sheet .side-switch {
+  min-height: 44px;
+}
+.sheet-server {
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+}
+
+/* ---- phone: top bar, main, panel sheet, tab bar; the sidebar's parts move to a sheet ---- */
+@media (max-width: 760px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "top"
+      "main"
+      "tabs";
+  }
+  .shell-side {
+    display: none;
+  }
+  .shell-top {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    height: calc(var(--top-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--sp-2) 0 var(--sp-3);
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .shell-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: var(--r-ctl);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .shell-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .shell-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .shell-title-text {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-md);
+    font-weight: 700;
+  }
+  .shell-caption {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .shell-main {
+    grid-area: main;
+  }
+
+  /* the details panel as a bottom sheet above the tab bar */
+  .shell-panel {
+    position: fixed;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
+    max-height: 70vh;
+    animation: shell-sheet-in 0.2s ease;
+  }
+  /* beats the panel's own fixed placement, which sits under the tab bar */
+  .shell .shell-panel > * {
+    position: relative;
+    inset: auto;
+    max-height: 70vh;
+    padding-bottom: var(--sp-4);
+  }
+
+  .shell-tabs {
+    grid-area: tabs;
+    display: flex;
+    height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+    padding: 0 var(--sp-1) env(safe-area-inset-bottom);
+    background: var(--bg-2);
+    border-top: 1px solid var(--line);
+  }
+  .shell-tab {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .shell-tab .view-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .shell-tab.on {
+    color: var(--accent);
+  }
+  .shell-tab[aria-disabled="true"] {
+    opacity: 0.5;
+  }
+
+  /* find as a full-screen page under the safe area (the Search tab) */
+  .shell-find {
+    display: block;
+    position: fixed;
+    z-index: 50;
+    inset: 0;
+  }
+  .shell-find-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+  }
+  .shell-find-bar {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    padding: calc(env(safe-area-inset-top) + var(--sp-2)) var(--sp-3) var(--sp-2);
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .shell-find-bar .find {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* the results fill the screen below the bar: positioned on the bar, not the input */
+  .shell-find-bar .find {
+    position: static;
+  }
+  .shell-find-bar .find-pop {
+    top: 100%;
+    max-height: calc(100dvh - 100%);
+    padding: var(--sp-1) var(--sp-2) calc(env(safe-area-inset-bottom) + var(--sp-2));
+    background: var(--bg);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .shell-find-bar .find-hit {
+    min-height: 44px;
+  }
+  .shell-find-bar .find-key {
+    display: none;
+  }
+  .shell-find-cancel {
+    flex: none;
+    min-height: 44px;
+  }
+}
+
+@keyframes shell-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* ---- a node's actions in a bottom sheet (long-press on touch) ---- */
+.action-list {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-3)) 0;
+}
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-4);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.action:hover,
+.action:focus-visible {
+  background: var(--bg-hover);
+}
+.action-icon {
+  display: flex;
+  width: 1.25rem;
+  color: var(--accent);
+}
+.action-text {
+  display: grid;
+  font-size: var(--fs-md);
+  font-weight: 550;
+}
+.action-text small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+/* ---- a short message at the bottom that fades by itself ---- */
+.toast {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  bottom: var(--sp-5);
+  transform: translateX(-50%);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  box-shadow: var(--lift);
+  pointer-events: none;
+  animation: toast-life 1.8s ease forwards;
+}
+@media (max-width: 760px) {
+  /* above the phone tab bar (the toast lives outside .shell, hence the fallback) */
+  .toast {
+    bottom: calc(var(--tab-h, 50px) + var(--sp-4) + env(safe-area-inset-bottom));
+  }
+}
+@keyframes toast-life {
+  0% {
+    opacity: 0;
+  }
+  10%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* a long-press opens actions: no text selection or the browser's own callout */
+.graph-svg,
+.card,
+.backlog .row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet,
+  .bottom-sheet.open {
+    transition: none;
+  }
+  .toast {
+    animation: none;
+  }
+  .shell-panel {
+    animation: none;
+  }
+  .side .refresh.busy svg,
+  .bottom-sheet .refresh.busy svg {
+    animation: none;
+  }
+}

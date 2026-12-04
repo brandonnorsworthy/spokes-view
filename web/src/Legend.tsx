@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import {
+  hexagon,
   MARKER_LEGEND,
   NODE_TYPES,
   REFINEMENTS,
@@ -12,18 +13,8 @@ import type { Status } from "./types";
 
 const STATUSES: Status[] = ["open", "in_progress", "waiting", "done", "dropped"];
 
-/** The key to the tree. Its open state can be held by the page (the phone opens it from the options sheet). */
-export function Legend(props: {
-  open?: boolean;
-  onToggle?: (open: boolean) => void;
-}): ReactElement {
-  const [own, setOwn] = useState(false);
-  const open = props.open ?? own;
-  const setOpen = (next: boolean | ((o: boolean) => boolean)): void => {
-    const v = typeof next === "function" ? next(open) : next;
-    setOwn(v);
-    props.onToggle?.(v);
-  };
+export function Legend(): ReactElement {
+  const [open, setOpen] = useState(false);
   return (
     <div className={`legend ${open ? "open" : ""}`}>
       <button
@@ -32,7 +23,17 @@ export function Legend(props: {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? "Hide legend" : "Legend"}
+        Legend
+        <svg className="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path
+            d="M2.5 7.5 6 4l3.5 3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
       {open && (
         <div className="legend-body">
@@ -60,32 +61,65 @@ export function Legend(props: {
           </ul>
           <h4>Refinement</h4>
           <ul>
-            {REFINEMENTS.map((s) => (
-              <li key={s}>
-                <span className={`refinement-dot st-${s}`} aria-hidden="true" />
-                {REFINEMENT_LABEL[s]}
+            {REFINEMENTS.map((r) => (
+              <li key={r}>
+                <span className={`refinement-dot st-${r}`} aria-hidden="true" />
+                {REFINEMENT_LABEL[r]}
               </li>
             ))}
           </ul>
           <h4>Shapes</h4>
           <ul>
             <li>
-              <svg width="16" height="16" aria-hidden="true">
-                <rect className="legend-shape s-open" x="2" y="2" width="12" height="12" rx="3" />
+              <svg width="28" height="16" aria-hidden="true">
+                <rect
+                  className="legend-pill"
+                  x="1"
+                  y="2"
+                  width="26"
+                  height="12"
+                  rx="6"
+                  style={{ fill: "var(--area-1)" }}
+                />
               </svg>
-              area (never finishes)
+              area, in its colour (never finishes)
             </li>
             <li>
               <svg width="16" height="16" aria-hidden="true">
-                <circle className="legend-shape s-open" cx="8" cy="8" r="5" />
+                <circle className="legend-track" cx="8" cy="8" r="5.5" />
+                <circle
+                  className="legend-arc"
+                  cx="8"
+                  cy="8"
+                  r="5.5"
+                  transform="rotate(-90 8 8)"
+                  strokeDasharray="13 35"
+                />
               </svg>
-              task
+              has steps: the green arc is the share done
             </li>
             <li>
               <svg width="16" height="16" aria-hidden="true">
-                <path className="legend-shape s-open epic" d="M15 8 11.5 14h-7L1 8l3.5-6h7Z" />
+                <circle className="legend-shape s-open" cx="8" cy="8" r="4.5" />
               </svg>
-              epic (a large goal)
+              task, coloured by status
+            </li>
+            <li>
+              <svg width="16" height="16" aria-hidden="true">
+                <path
+                  className="legend-shape s-open epic"
+                  d={hexagon(6)}
+                  transform="translate(8 8)"
+                />
+              </svg>
+              epic: a larger hexagon
+            </li>
+            <li>
+              <svg width="16" height="16" aria-hidden="true">
+                <circle className="prio p1 own" cx="8" cy="8" r="6.5" />
+                <circle className="legend-shape s-open" cx="8" cy="8" r="3.5" />
+              </svg>
+              priority ring (levels below)
             </li>
             <li>
               <svg width="16" height="16" aria-hidden="true">
@@ -96,7 +130,7 @@ export function Legend(props: {
             </li>
             <li>
               <svg width="16" height="16" aria-hidden="true">
-                <circle className="legend-shape s-open deferred" cx="8" cy="8" r="5" />
+                <circle className="legend-shape s-open deferred" cx="8" cy="8" r="4.5" />
               </svg>
               faded: deferred
             </li>

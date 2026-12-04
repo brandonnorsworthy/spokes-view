@@ -10,6 +10,7 @@ export const STATUS_LABEL: Record<Status, string> = {
 
 export const NODE_TYPES: readonly NodeType[] = ["bug", "feature", "chore", "idea", "epic", "spike"];
 
+/** How ready a node is to start, in workflow order. */
 export const REFINEMENTS: readonly Refinement[] = [
   "idea",
   "brainstormed",
@@ -32,7 +33,7 @@ export const REFINEMENT_LABEL: Record<Refinement, string> = {
   brainstormed: "brainstormed",
   understood: "understood",
   planned: "planned",
-  ready: "ready",
+  ready: "Ready",
 };
 
 /** The node's type; `null` when missing (pre-0.4.0 server), unset or a value this app does not know. */
@@ -46,12 +47,29 @@ export function isClosed(n: ViewNode): boolean {
 }
 
 /**
- * How ready the node is to start. A closed node has none, even from a server older than
- * Spokes 0.10.2, which still sends the stored value.
+ * The node's refinement; `null` when missing, unset or a value this app does not know. A closed
+ * node has none, even from a server older than Spokes 0.10.2, which still sends the stored value.
  */
 export function refinementOf(n: ViewNode): Refinement | null {
   if (isClosed(n)) return null;
-  return REFINEMENTS.find((s) => s === n.refinement) ?? null;
+  return REFINEMENTS.find((r) => r === n.refinement) ?? null;
+}
+
+/** A task labelled as an epic, which the views draw so it stands out. Areas never are. */
+export function isEpic(n: ViewNode): boolean {
+  return n.kind === "task" && typeOf(n) === "epic";
+}
+
+/** An epic's glyph is a hexagon, clearly larger than a task's circle. */
+export const EPIC_SCALE = 1.7;
+
+/** SVG path of a regular hexagon of radius `r` centred on the origin, a vertex at angle 0. */
+export function hexagon(r: number): string {
+  const points = [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = (i * Math.PI) / 3;
+    return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
+  });
+  return `M${points.join("L")}Z`;
 }
 
 export function spokeId(id: number): string {
@@ -208,9 +226,4 @@ export function isAlert(n: ViewNode, today: string): boolean {
 export function clip(text: string, max: number): string {
   if (max <= 1) return "…";
   return text.length <= max ? text : text.slice(0, Math.max(1, max - 1)).trimEnd() + "…";
-}
-
-/** A task labelled as an epic, which the views draw so it stands out. Areas never are. */
-export function isEpic(n: ViewNode): boolean {
-  return n.kind === "task" && typeOf(n) === "epic";
 }

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactElement,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -17,38 +18,40 @@ import {
   versionAtLeast,
   type TreeQuery,
 } from "./api";
-import { AppBar } from "./AppBar";
-import { OptGroup, ServerPicker, Toggle } from "./ViewOptions";
+import { areaOf, areaSlots } from "./areas";
 import { DetailPanel, type DetailState } from "./DetailPanel";
+import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
 import { Graph, type Glow, type MenuVia } from "./Graph";
-import { linkActions, NodeActions } from "./NodeActions";
+import { backlogUrl } from "./backlog";
+import { kanbanUrl } from "./kanban";
+import { trackedUrl } from "./tracked";
 import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
+import { copyActions, NodeActions } from "./NodeActions";
+import { nextOnlyKeep } from "./nextOnly";
+import { initialView, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
+import { togglesForHit } from "./searchQuery";
+import { isolateFrom, NODE_PARAM, nodeFrom, replaceQuery, treeUrl, withIsolate } from "./urlState";
+import { Shell, useIsPhone } from "./Shell";
+import type { SidebarArea } from "./Sidebar";
 import {
   ancestors,
   buildStore,
   closeOthers,
   fullExpansion,
+  initialBudget,
   initialExpansion,
   knownChildren,
   needsFetch,
-  revealStep,
   ROOT_ID,
+  type Store,
 } from "./treeStore";
-import { Search } from "./Search";
-import { togglesForHit } from "./search";
-import { isolateFrom, nodeFrom, NODE_PARAM, replaceQuery, withIsolate } from "./urlState";
-import { Icon } from "./Icon";
-import { usePhone } from "./usePhone";
 import type { SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
 
 /** Levels loaded on a server's first load, and per branch opened later. */
-/** The default: only open, in-progress and waiting tasks are drawn. */
-const NOTHING_CLOSED: Shown = { done: false, dropped: false };
-
 const FIRST_DEPTH = 3;
 const BRANCH_DEPTH = 2;
 const REFRESH_MS = 30_000;
@@ -58,7 +61,7 @@ const EXPAND_ALL_LIMIT = 3000;
 const STORAGE_KEY = "spokes-view.server";
 /** Time per replay step at 1×. */
 const STEP_MS = 1200;
-/** How long a change glows (keep in step with the glow animations in styles.css). */
+/** How long a change glows (keep in step with the glow animations in graph.css). */
 const GLOW_MS = 2600;
 /** Room the replay bar takes at the top of the graph, so a fit stays clear of it. */
 const REPLAY_BAR_PX = 130;
@@ -129,6 +132,35 @@ function storedServer(): string | null {
   }
 }
 
+const COMPACT_QUERY = "(max-width: 599px)";
+
+function subscribeCompact(onChange: () => void): () => void {
+  const mq = window.matchMedia(COMPACT_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => {
+    mq.removeEventListener("change", onChange);
+  };
+}
+
+/** A viewport under 600px: the graph labels only areas and parents at the first fit. */
+function useCompact(): boolean {
+  return useSyncExternalStore(
+    subscribeCompact,
+    () => window.matchMedia(COMPACT_QUERY).matches,
+    () => false,
+  );
+}
+
+const CAPPED_NOTE =
+  "Large tree: the node limit cut the full load short, so some next steps may be missing.";
+
+/** Every loaded node that has loaded children: all of them open. */
+function allBranches(store: Store): Set<number> {
+  const out = new Set<number>();
+  for (const id of store.nodes.keys()) if (knownChildren(store, id).length > 0) out.add(id);
+  return out;
+}
+
 /** Runs `tasks` with at most `limit` in flight; results in order. */
 async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> {
   const out = new Array<T>(tasks.length);
@@ -148,7 +180,9 @@ export function App(): ReactElement {
   const [servers, setServers] = useState<ServerEntry[] | null>(null);
   const [serversError, setServersError] = useState<string | null>(null);
   const [server, setServer] = useState<string | null>(null);
-  const [show, setShow] = useState<Shown>(NOTHING_CLOSED);
+  const [view] = useState(initialView);
+  const [shown, setShown] = useState<Shown>(view.shown);
+  const [nextOnly, setNextOnly] = useState(view.nextOnly);
   const [slices, setSlices] = useState<Slice[]>([]);
   const [tree, setTree] = useState<TreeState>({ kind: "idle" });
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -162,15 +196,6 @@ export function App(): ReactElement {
   const [refreshing, setRefreshing] = useState(false);
   const [expandingAll, setExpandingAll] = useState(false);
   const [expandNote, setExpandNote] = useState<string | null>(null);
-  const phone = usePhone();
-  const [replay, setReplay] = useState<ReplayState | null>(null);
-  const [step, setStep] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<Speed>(1);
-  const [fullGlow, setFullGlow] = useState(() => readFlag(FULL_GLOW_KEY));
-  /** The node search last jumped to: centred once, and glowing for a moment. */
-  const [found, setFound] = useState<{ id: number; key: number } | null>(null);
-  const [glowing, setGlowing] = useState(false);
   const [menu, setMenu] = useState<{
     id: number;
     x: number;
@@ -178,24 +203,40 @@ export function App(): ReactElement {
     via: MenuVia;
     fromDetails?: boolean;
   } | null>(null);
-  const [legendOpen, setLegendOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
+  const [activeArea, setActiveArea] = useState<number | null>(null);
+  const focusSeq = useRef(0);
+  const compact = useCompact();
+  const phone = useIsPhone();
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<Speed>(1);
+  const [fullGlow, setFullGlow] = useState(() => readFlag(FULL_GLOW_KEY));
+  /** The node find last jumped to: glowing for a moment. */
+  const [found, setFound] = useState<{ id: number; key: number } | null>(null);
+  const [glowing, setGlowing] = useState(false);
   /** The node the tree is laid out from (`isolate=<id>`), or null for the whole tree. */
   const [isolated, setIsolated] = useState<number | null>(() =>
     isolateFrom(window.location.search),
-  );
-  // The phone's search: the Search tab opens it over the tree (`search=1` opens it on load).
-  const [searching, setSearching] = useState(
-    () => new URLSearchParams(window.location.search).get("search") === "1",
   );
 
   // The latest values, for async work that outlives a render.
   const slicesRef = useRef(slices);
   const detailRef = useRef(detail);
+  const shownRef = useRef(shown);
+  const nextOnlyRef = useRef(nextOnly);
   useLayoutEffect(() => {
     slicesRef.current = slices;
     detailRef.current = detail;
-  }, [slices, detail]);
-  /** Bumped on every server or dropped-toggle switch; stale responses are dropped. */
+    shownRef.current = shown;
+    nextOnlyRef.current = nextOnly;
+  }, [slices, detail, shown, nextOnly]);
+
+  useEffect(() => {
+    persistView({ shown, nextOnly });
+  }, [shown, nextOnly]);
+  /** Bumped on every server or Show switch; stale responses are dropped. */
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const refreshBusy = useRef(false);
@@ -210,78 +251,75 @@ export function App(): ReactElement {
 
   const store = useMemo(() => buildStore(slices.map((s) => s.data)), [slices]);
 
-  // Load (or reload) a server. `keep` keeps expansion and selection (the dropped toggle).
-  const load = useCallback(
-    async (name: string, shown: Shown, keep: boolean): Promise<Slice[] | null> => {
-      const gen = ++generation.current;
-      abort.current?.abort();
-      const ctl = new AbortController();
-      abort.current = ctl;
-      const previous = keep ? slicesRef.current : [];
-      if (!keep) {
-        setReplay(null);
-        setPlaying(false);
+  // Load (or reload) a server. `keep` keeps expansion and selection (a Show switch).
+  // `whole` loads the full tree (depth EXPAND_ALL_DEPTH, under the node cap) for "Only what's next".
+  // Resolves to the slices it loaded, or null when it failed or was overtaken.
+  const load = useCallback(async (name: string, show: Shown, keep: boolean, whole: boolean) => {
+    const gen = ++generation.current;
+    abort.current?.abort();
+    const ctl = new AbortController();
+    abort.current = ctl;
+    const previous = keep ? slicesRef.current : [];
+    setTree({ kind: "loading" });
+    setRefreshError(null);
+    setExpandNote(null);
+    if (!keep) {
+      setReplay(null);
+      setPlaying(false);
+      setSlices([]);
+      setExpanded(new Set());
+      setSelected(null);
+      setDetail(null);
+    }
+    try {
+      const rootQuery: TreeQuery = {
+        root: ROOT_ID,
+        depth: whole ? EXPAND_ALL_DEPTH : FIRST_DEPTH,
+        show,
+      };
+      const first = await fetchTree(name, rootQuery, null, ctl.signal);
+      if (gen !== generation.current || !first.data) return null;
+      const loaded: Slice[] = [{ q: rootQuery, etag: first.etag, data: first.data }];
+      // Reload the branches that were open, with the new Show setting.
+      // The whole tree already holds them.
+      const branches = whole ? [] : previous.slice(1).map((s) => ({ ...s.q, show }));
+      const got = await pool(
+        branches.map((q) => async () => {
+          try {
+            const r = await fetchTree(name, q, null, ctl.signal);
+            return r.data ? { q, etag: r.etag, data: r.data } : null;
+          } catch (e) {
+            if (isAbort(e)) throw e;
+            return null;
+          }
+        }),
+        4,
+      );
+      if (gen !== generation.current) return null;
+      for (const s of got) if (s) loaded.push(s);
+      setSlices(loaded);
+      const loadedStore = buildStore(loaded.map((s) => s.data));
+      if (whole) {
+        setExpanded(allBranches(loadedStore));
+        setFitKey((k) => k + 1);
+        if (loadedStore.truncated) setExpandNote(CAPPED_NOTE);
+      } else if (!keep) {
+        setExpanded(initialExpansion(loadedStore, initialBudget(window.innerWidth)));
+        setFitKey((k) => k + 1);
       }
-      setTree({ kind: "loading" });
-      setRefreshError(null);
-      setExpandNote(null);
-      if (!keep) {
-        setSlices([]);
-        setExpanded(new Set());
-        setSelected(null);
-        setDetail(null);
-      }
-      try {
-        const first = await fetchTree(
-          name,
-          { root: ROOT_ID, depth: FIRST_DEPTH, show: shown },
-          null,
-          ctl.signal,
-        );
-        if (gen !== generation.current || !first.data) return null;
-        const loaded: Slice[] = [
-          {
-            q: { root: ROOT_ID, depth: FIRST_DEPTH, show: shown },
-            etag: first.etag,
-            data: first.data,
-          },
-        ];
-        // Reload the branches that were open, with the new dropped setting.
-        const branches = previous.slice(1).map((s) => ({ ...s.q, show: shown }));
-        const got = await pool(
-          branches.map((q) => async () => {
-            try {
-              const r = await fetchTree(name, q, null, ctl.signal);
-              return r.data ? { q, etag: r.etag, data: r.data } : null;
-            } catch (e) {
-              if (isAbort(e)) throw e;
-              return null;
-            }
-          }),
-          4,
-        );
-        if (gen !== generation.current) return null;
-        for (const s of got) if (s) loaded.push(s);
-        setSlices(loaded);
-        if (!keep) {
-          setExpanded(initialExpansion(buildStore(loaded.map((s) => s.data))));
-          setFitKey((k) => k + 1);
-        }
-        setTree({ kind: "ready" });
-        const now = new Date();
-        setChangedAt(now);
-        setCheckedAt(now);
-        return loaded;
-      } catch (e) {
-        if (isAbort(e) || gen !== generation.current) return null;
-        setTree({ kind: "error", error: errorOf(e) });
-        return null;
-      }
-    },
-    [],
-  );
+      setTree({ kind: "ready" });
+      const now = new Date();
+      setChangedAt(now);
+      setCheckedAt(now);
+      return loaded;
+    } catch (e) {
+      if (isAbort(e) || gen !== generation.current) return null;
+      setTree({ kind: "error", error: errorOf(e) });
+      return null;
+    }
+  }, []);
 
-  // Picking a server loads it from scratch (done and dropped nodes hidden again).
+  // Picking a server loads it from scratch, with the saved Show setting.
   const choose = useCallback(
     (name: string) => {
       rememberServer(name);
@@ -289,8 +327,9 @@ export function App(): ReactElement {
       if (serverRef.current !== null && serverRef.current !== name) setIsolated(null);
       serverRef.current = name;
       setServer(name);
-      setShow(NOTHING_CLOSED);
-      void load(name, NOTHING_CLOSED, false);
+      setActiveArea(null);
+      setFocusRequest(null);
+      void load(name, shownRef.current, false, nextOnlyRef.current);
     },
     [load],
   );
@@ -311,18 +350,45 @@ export function App(): ReactElement {
       });
   }, [choose]);
 
-  const toggleShown = (which: keyof Shown) => {
-    const next = { ...show, [which]: !show[which] };
-    setShow(next);
-    if (server) void load(server, next, true);
+  const changeShown = (next: Shown) => {
+    setShown(next);
+    if (server) void load(server, next, true, nextOnly);
   };
+  const toggleDone = () => changeShown({ ...shown, done: !shown.done });
+  const toggleDropped = () => changeShown({ ...shown, dropped: !shown.dropped });
+
+  const toggleNextOnly = () => {
+    const next = !nextOnly;
+    setNextOnly(next);
+    setExpandNote(null);
+    const whole = slices[0]?.q.depth === EXPAND_ALL_DEPTH && slices[0].q.root === ROOT_ID;
+    if (next && server && !whole) {
+      // Next steps sit deep: load the whole tree first; the fit follows the load.
+      void load(server, shown, true, true);
+      return;
+    }
+    if (next) {
+      setExpanded(allBranches(store));
+      if (store.truncated) setExpandNote(CAPPED_NOTE);
+    } else if (whole) {
+      // Keep the loaded data, but go back to a first-view opening.
+      setExpanded(initialExpansion(store, initialBudget(window.innerWidth)));
+    }
+    setFitKey((k) => k + 1);
+  };
+
+  /** Glides the graph to `id` once it is drawn. */
+  const requestFocus = useCallback((id: number) => {
+    focusSeq.current += 1;
+    setFocusRequest({ id, seq: focusSeq.current });
+  }, []);
 
   // Detail: fetched on click, and again on refresh with its tag.
   const loadDetail = useCallback(
-    async (name: string, id: number, shown: Shown, etag: string | null) => {
+    async (name: string, id: number, show: Shown, etag: string | null) => {
       const gen = generation.current;
       try {
-        const r = await fetchNode(name, id, shown, etag);
+        const r = await fetchNode(name, id, show, etag);
         if (gen !== generation.current || detailRef.current?.id !== id) return;
         if (r.data) setDetail({ id, data: r.data, etag: r.etag, error: null, loading: false });
       } catch (e) {
@@ -360,9 +426,9 @@ export function App(): ReactElement {
           return n;
         });
       }
-      void loadDetail(server, id, show, null);
+      void loadDetail(server, id, shown, null);
     },
-    [server, store, show, loadDetail],
+    [server, store, shown, loadDetail],
   );
 
   /**
@@ -379,7 +445,11 @@ export function App(): ReactElement {
       if (loading.has(id)) return false;
       const gen = generation.current;
       setLoading((l) => new Set(l).add(id));
-      const q = { root: id, depth: BRANCH_DEPTH, show };
+      const q = {
+        root: id,
+        depth: BRANCH_DEPTH,
+        show: shown,
+      };
       try {
         const r = await fetchTree(server, q, null);
         if (gen !== generation.current || !r.data) return false;
@@ -399,7 +469,7 @@ export function App(): ReactElement {
         });
       }
     },
-    [server, store, loading, show],
+    [server, store, loading, shown],
   );
 
   const toggle = useCallback(
@@ -419,11 +489,13 @@ export function App(): ReactElement {
   );
 
   // ---- isolate ----
+  /** Lays the tree out from `id` alone (not the root), with `isolate=<id>` in the URL. */
   const isolate = useCallback((id: number) => {
     if (id === ROOT_ID) return;
     setIsolated(id);
     setFitKey((k) => k + 1);
   }, []);
+  /** Back to the whole tree. */
   const exitIsolate = useCallback(() => {
     setIsolated(null);
     setFitKey((k) => k + 1);
@@ -435,145 +507,117 @@ export function App(): ReactElement {
   }, [isolated]);
 
   // Once the tree is ready, make sure the isolated node's children are loaded and open, and
-  // fit the view to them. A node that cannot be loaded (bad id) ends the isolation.
+  // fit the view to them. A node that cannot be loaded (bad id) ends the isolation. A reload
+  // (a Show switch) asks again, since it may have dropped the branch's slice.
   const preparedIso = useRef<number | null>(null);
+  const fittedIso = useRef<number | null>(null);
   useEffect(() => {
     if (isolated === null) {
       preparedIso.current = null;
+      fittedIso.current = null;
       return;
     }
+    if (tree.kind === "loading") preparedIso.current = null;
     if (tree.kind !== "ready" || preparedIso.current === isolated) return;
     preparedIso.current = isolated;
+    const gen = generation.current;
     void openBranch(isolated).then((ok) => {
-      if (isolatedRef.current !== isolated) return;
-      if (ok) setFitKey((k) => k + 1);
-      else setIsolated(null);
+      if (gen !== generation.current || isolatedRef.current !== isolated) return;
+      if (!ok) {
+        setIsolated(null);
+      } else if (fittedIso.current !== isolated) {
+        fittedIso.current = isolated;
+        setFitKey((k) => k + 1);
+      }
     });
   }, [isolated, tree.kind, openBranch]);
 
-  // Jump to a search hit: load the branches down to it, open them, select and centre it.
-  const shownNow = show;
-  const reveal = useCallback(
-    async (hit: Pick<SearchHit, "id" | "path">, over?: { show: Shown; slices: Slice[] }) => {
+  // Find: select and glide to a node, loading the branches down to it when it is not loaded.
+  // `over` is a reload that has not rendered yet: its Show switches and slices.
+  const jump = useCallback(
+    async (id: number, over?: { show: Shown; slices: Slice[] }) => {
       if (!server) return;
-      const gen = generation.current;
-      const show = over?.show ?? shownNow;
-      const chain = [...hit.path.map((c) => c.id), hit.id];
-      let work = over?.slices ?? slicesRef.current;
-      const tried = new Set<number>();
-      try {
-        for (;;) {
-          const next = revealStep(buildStore(work.map((s) => s.data)), chain, tried);
-          if (next.kind === "ready") break;
-          if (next.kind === "blocked")
-            throw new Error(`${spokeId(next.id)} is not in the tree as loaded (closed or moved?)`);
-          const root = next.id;
-          tried.add(root);
-          setLoading((l) => new Set(l).add(root));
-          const q = { root, depth: BRANCH_DEPTH, show };
-          try {
-            const r = await fetchTree(server, q, null);
-            if (gen !== generation.current) return;
-            if (!r.data) throw new Error("a branch did not load");
-            const data = r.data;
-            work = [...work.filter((s) => s.q.root !== root), { q, etag: r.etag, data }];
-          } finally {
-            setLoading((l) => {
-              const n = new Set(l);
-              n.delete(root);
-              return n;
-            });
-          }
-        }
-        if (work !== slicesRef.current) setSlices(work);
-        setExpanded((ex) => {
-          const n = new Set(ex);
-          for (const a of chain.slice(0, -1)) n.add(a);
-          return n;
-        });
-        setSelected(hit.id);
-        setDetail({ id: hit.id, data: null, etag: null, error: null, loading: true });
-        void loadDetail(server, hit.id, show, null);
-        setFound((f) => ({ id: hit.id, key: (f?.key ?? 0) + 1 }));
-        setGlowing(true);
-        setRefreshError(null);
-      } catch (e) {
-        if (gen === generation.current)
-          setRefreshError(`Could not show ${spokeId(hit.id)}: ${errorOf(e).message}`);
-      }
-    },
-    [server, shownNow, loadDetail],
-  );
-
-  // Picking a hit that "Show done" / "Show dropped" hide ticks those boxes first, reloads
-  // the tree under them, and then jumps.
-  const pickHit = useCallback(
-    async (hit: Pick<SearchHit, "id" | "path" | "hidden_by">) => {
-      // A pick outside the isolated branch leaves the isolation first.
-      if (isolated !== null && ![...hit.path.map((c) => c.id), hit.id].includes(isolated))
-        setIsolated(null);
-      const next = togglesForHit(hit, show);
-      if (!next || !server) {
-        await reveal(hit);
+      // A jump outside the isolated branch leaves the isolation first.
+      const iso = isolatedRef.current;
+      if (!over && store.nodes.has(id)) {
+        if (iso !== null && id !== iso && !ancestors(store, id).includes(iso)) setIsolated(null);
+        select(id);
+        requestFocus(id);
         return;
       }
-      setShow(next);
-      const slices = await load(server, next, true);
-      if (slices) await reveal(hit, { show: next, slices });
+      const show = over?.show ?? shown;
+      const gen = generation.current;
+      setRefreshError(null);
+      try {
+        const found = await fetchNode(server, id, show, null);
+        if (gen !== generation.current || !found.data) return;
+        const path = found.data.path.map((c) => c.id);
+        if (iso !== null && id !== iso && !path.includes(iso)) setIsolated(null);
+        let work = over?.slices ?? slicesRef.current;
+        let have = buildStore(work.map((s) => s.data));
+        // Fetch from the deepest loaded ancestor until the node arrives.
+        while (!have.nodes.has(id)) {
+          const from = [...path].reverse().find((a) => have.nodes.has(a));
+          if (from === undefined) throw new Error("its branch is not in this tree");
+          const q = {
+            root: from,
+            depth: BRANCH_DEPTH,
+            show,
+          };
+          const r = await fetchTree(server, q, null);
+          if (gen !== generation.current) return;
+          if (!r.data) throw new Error(`${spokeId(from)} did not load`);
+          const data = r.data;
+          const next = [...work.filter((x) => x.q.root !== from), { q, etag: r.etag, data }];
+          const after = buildStore(next.map((s) => s.data));
+          const deeper = [...path, id].reverse().find((a) => after.nodes.has(a));
+          // A branch over the node cap may leave the path out: stop rather than loop.
+          if (deeper === from) throw new Error(`${spokeId(from)} is too large to open`);
+          work = next;
+          have = after;
+        }
+        setSlices(work);
+        setExpanded((ex) => {
+          const n = new Set(ex);
+          for (const a of path) n.add(a);
+          return n;
+        });
+        setSelected(id);
+        setDetail({ id, data: found.data, etag: found.etag, error: null, loading: false });
+        requestFocus(id);
+      } catch (e) {
+        if (gen === generation.current)
+          setRefreshError(`Could not find ${spokeId(id)}: ${errorOf(e).message}`);
+      }
     },
-    [server, show, isolated, load, reveal],
+    [server, store, shown, select, requestFocus],
   );
 
-  // `?node=<id>`: once the tree is ready, jump to that node as a search pick would. The node
-  // is fetched with everything shown, so a done or dropped one still gives its path.
+  // A search hit that "Show done" / "Show dropped" hide turns those on (URL and prefs follow
+  // `shown`), reloads the tree under them, and then jumps.
+  const pickHit = useCallback(
+    async (hit: SearchHit) => {
+      const next = togglesForHit(hit, shown);
+      if (!next || !server) {
+        await jump(hit.id);
+        return;
+      }
+      setShown(next);
+      const slices = await load(server, next, true, nextOnly);
+      if (slices) await jump(hit.id, { show: next, slices });
+    },
+    [server, shown, nextOnly, load, jump],
+  );
+
+  // `?node=<id>` (a hit picked on another page): once the tree is ready, jump to it.
   const pendingNode = useRef<number | null>(nodeFrom(window.location.search));
-  const nodeSync = useRef(pendingNode.current === null);
   useEffect(() => {
     const id = pendingNode.current;
     if (id === null || !server || tree.kind !== "ready") return;
     pendingNode.current = null;
-    const done = (): void => {
-      nodeSync.current = true;
-    };
-    fetchNode(server, id, { done: true, dropped: true }, null)
-      .then(async (r) => {
-        if (!r.data) throw new Error("no data");
-        const status = r.data.node.status;
-        const hidden_by: Array<"done" | "dropped"> =
-          status === "done" || status === "dropped" ? [status] : [];
-        await pickHit({ id, path: r.data.path, hidden_by });
-      })
-      .catch((e: unknown) => {
-        const err = errorOf(e);
-        setRefreshError(
-          err.code === "not_found"
-            ? `${spokeId(id)} is not in the tree.`
-            : `Could not show ${spokeId(id)}: ${err.message}`,
-        );
-        replaceQuery((p) => p.delete(NODE_PARAM));
-      })
-      .finally(done);
-  }, [server, tree.kind, pickHit]);
-
-  // Keep `node=` in step with the selection, so a refresh keeps it.
-  useEffect(() => {
-    if (!nodeSync.current) return;
-    replaceQuery((p) => {
-      if (selected !== null && selected !== ROOT_ID) p.set(NODE_PARAM, String(selected));
-      else p.delete(NODE_PARAM);
-    });
-  }, [selected]);
-
-  // The found node glows once; the glow is dropped after it has played.
-  useEffect(() => {
-    if (!found) return;
-    const t = window.setTimeout(() => setGlowing(false), GLOW_MS);
-    return () => window.clearTimeout(t);
-  }, [found]);
-  const glowFound = useMemo<Glow[]>(
-    () => (found && glowing ? [{ id: found.id, change: "found", step: found.key }] : []),
-    [found, glowing],
-  );
+    replaceQuery((p) => p.delete(NODE_PARAM));
+    void jump(id);
+  }, [server, tree.kind, jump]);
 
   // Open every branch, fetching the ones not loaded yet, up to EXPAND_ALL_LIMIT drawn nodes.
   /** Opens everything beneath `from`: the whole tree, or one node's branch. */
@@ -590,7 +634,11 @@ export function App(): ReactElement {
           const batch = plan.pending.slice(0, 8);
           const got = await pool(
             batch.map((id) => async () => {
-              const q = { root: id, depth: EXPAND_ALL_DEPTH, show };
+              const q = {
+                root: id,
+                depth: EXPAND_ALL_DEPTH,
+                show: shown,
+              };
               const r = await fetchTree(server, q, null);
               return r.data ? { q, etag: r.etag, data: r.data } : null;
             }),
@@ -623,7 +671,7 @@ export function App(): ReactElement {
         setExpandingAll(false);
       }
     },
-    [server, expandingAll, tree.kind, show],
+    [server, expandingAll, tree.kind, shown],
   );
 
   const collapseAll = () => {
@@ -638,7 +686,7 @@ export function App(): ReactElement {
     if (!server || refreshBusy.current || tree.kind === "loading") return;
     const current = slicesRef.current;
     if (current.length === 0) {
-      void load(server, show, false);
+      void load(server, shown, false, nextOnly);
       return;
     }
     refreshBusy.current = true;
@@ -668,7 +716,7 @@ export function App(): ReactElement {
       setCheckedAt(new Date());
       setRefreshError(null);
       const d = detailRef.current;
-      if (d) void loadDetail(server, d.id, show, d.etag);
+      if (d) void loadDetail(server, d.id, shown, d.etag);
     } catch (e) {
       if (gen === generation.current) {
         setRefreshError(`Refresh failed: ${errorOf(e).message}`);
@@ -678,7 +726,7 @@ export function App(): ReactElement {
       refreshBusy.current = false;
       setRefreshing(false);
     }
-  }, [server, tree.kind, show, load, loadDetail]);
+  }, [server, tree.kind, shown, nextOnly, load, loadDetail]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -688,7 +736,7 @@ export function App(): ReactElement {
   }, [refresh]);
 
   // Escape closes the panel; with no panel open it leaves the isolated view (sheets, menus,
-  // the search box and replay handle their own Escape first).
+  // the find box and replay handle their own Escape first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -707,16 +755,34 @@ export function App(): ReactElement {
   const menuNode = menu ? store.nodes.get(menu.id) : undefined;
 
   // The tree is laid out from the isolated node when it is known, else from the root.
+  const layout = useMemo(() => {
+    const layoutFrom = isolated !== null && store.nodes.has(isolated) ? isolated : ROOT_ID;
+    const keep = nextOnly ? nextOnlyKeep(store.nodes.values(), layoutFrom) : null;
+    return layoutRadial(
+      layoutFrom,
+      (id) => {
+        if (!expanded.has(id)) return [];
+        const kids = knownChildren(store, id);
+        return keep ? kids.filter((k) => keep.has(k)) : kids;
+      },
+      undefined,
+    );
+  }, [store, expanded, nextOnly, isolated]);
   const isoNode = isolated !== null ? store.nodes.get(isolated) : undefined;
-  const layoutFrom = isoNode ? isoNode.id : ROOT_ID;
-  const layout = useMemo(
-    () =>
-      layoutRadial(
-        layoutFrom,
-        (id) => (expanded.has(id) ? knownChildren(store, id) : []),
-        undefined,
-      ),
-    [store, expanded, layoutFrom],
+
+  // A find pick glows once; the glow is dropped after it has played.
+  const glowAt = useCallback((id: number) => {
+    setFound((f) => ({ id, key: (f?.key ?? 0) + 1 }));
+    setGlowing(true);
+  }, []);
+  useEffect(() => {
+    if (!found) return;
+    const t = window.setTimeout(() => setGlowing(false), GLOW_MS);
+    return () => window.clearTimeout(t);
+  }, [found]);
+  const glowFound = useMemo<Glow[]>(
+    () => (found && glowing ? [{ id: found.id, change: "found", step: found.key }] : []),
+    [found, glowing],
   );
 
   // ---- replay ----
@@ -774,8 +840,8 @@ export function App(): ReactElement {
   }, [playing, ready, step, total, speed]);
 
   const replayStore = useMemo(
-    () => (ready ? storeAt(ready, step, show) : null),
-    [ready, step, show],
+    () => (ready ? storeAt(ready, step, shown) : null),
+    [ready, step, shown],
   );
   const replayLayout = useMemo(
     () =>
@@ -804,23 +870,54 @@ export function App(): ReactElement {
           seen.add(id);
           id = ready.byId.get(id)?.parent ?? null;
         }
-        const shown = id;
-        if (shown !== null && replayStore?.nodes.has(shown)) {
+        const shownId = id;
+        if (shownId !== null && replayStore?.nodes.has(shownId)) {
           // One glow per node per step (several hidden children can share an ancestor).
-          if (!out.some((g) => g.step === s && g.id === shown))
-            out.push({ ...c, id: shown, step: s });
+          if (!out.some((g) => g.step === s && g.id === shownId))
+            out.push({ ...c, id: shownId, step: s });
         }
       }
     return out;
   }, [ready, replayStore, step, playing, speed]);
 
-  const canReplay = (entry: ServerEntry | undefined) =>
-    entry?.status === "ok" && versionAtLeast(entry.version, 0, 4);
-  const canSearch = (entry: ServerEntry | undefined) =>
-    entry?.status === "ok" && versionAtLeast(entry.version, 0, 5);
+  const slots = useMemo(() => areaSlots(store), [store]);
+  const areaSlotOf = useCallback((id: number) => slots.get(id) ?? null, [slots]);
+  const areas: SidebarArea[] = [...slots].flatMap(([id, slot]) => {
+    const n = store.nodes.get(id);
+    if (!n) return [];
+    const active = activeArea === id;
+    return [
+      {
+        id,
+        title: n.title,
+        slot,
+        count: n.descendant_count,
+        active,
+        onPick: () => {
+          if (active) {
+            setActiveArea(null);
+            setFocusRequest(null);
+          } else {
+            setActiveArea(id);
+            requestFocus(id);
+          }
+        },
+      },
+    ];
+  });
 
   const root = store.nodes.get(ROOT_ID);
   const current = servers?.find((s) => s.name === server);
+  const canReplay = current?.status === "ok" && versionAtLeast(current.version, 0, 4);
+  const replayDisabled = tree.kind !== "ready" || !root || replay !== null || !canReplay;
+  // With nothing selected, replay covers the isolated branch, else the whole tree.
+  const replayScope = selected ?? isoNode?.id ?? ROOT_ID;
+  const replayTitle = canReplay
+    ? selected !== null || isoNode
+      ? `Replay the history of ${scopeLabel(replayScope, store.nodes.get(replayScope)?.title, replayScope === ROOT_ID)}`
+      : "Replay the history of the whole tree (select a node to replay just its branch)"
+    : "Replay needs Spokes 0.4.0 or later";
+  const replayLabel = replay?.kind === "loading" ? "Loading history…" : "Replay";
 
   let body: ReactElement;
   if (serversError) {
@@ -834,7 +931,7 @@ export function App(): ReactElement {
       <TreeError
         error={tree.error}
         server={server ?? ""}
-        onRetry={() => server && void load(server, show, false)}
+        onRetry={() => server && void load(server, shown, false, nextOnly)}
       />
     );
   } else if (tree.kind === "loading" && slices.length === 0) {
@@ -842,7 +939,7 @@ export function App(): ReactElement {
   } else if (root && root.child_count === 0) {
     body = (
       <Message title="This tree is empty">
-        {root.closed_child_count > 0 && !(show.done && show.dropped)
+        {root.closed_child_count > 0 && !(shown.done && shown.dropped)
           ? `There are ${root.closed_child_count} done or dropped items; turn on "Show done" or "Show dropped" to see them.`
           : "Nothing has been added to it yet."}
       </Message>
@@ -860,6 +957,8 @@ export function App(): ReactElement {
           onSelect={select}
           onToggle={() => undefined}
           onMenu={() => undefined}
+          areaSlotOf={areaSlotOf}
+          compact={compact}
           highlight={highlight}
           follow
           topInset={phone ? 0 : REPLAY_BAR_PX}
@@ -883,125 +982,89 @@ export function App(): ReactElement {
         fitKey={fitKey}
         onSelect={select}
         onToggle={(id) => void toggle(id)}
-        focusOn={found}
-        highlight={glowFound}
         onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
+        areaSlotOf={areaSlotOf}
+        focusRequest={focusRequest}
+        dimOutside={activeArea}
+        compact={compact}
+        highlight={glowFound}
       />
     );
   } else {
     body = <Message title="Loading…" />;
   }
 
-  return (
-    <div className={`app ${detail ? "with-panel" : ""}`}>
-      <AppBar
+  const detailArea = detail ? areaOf(store, detail.id) : null;
+  const panel =
+    detail && server ? (
+      <DetailPanel
+        detail={detail}
+        fromTree={store.nodes.get(detail.id)}
+        children={knownChildren(store, detail.id).flatMap((c) => store.nodes.get(c) ?? [])}
+        areaSlot={detailArea === null ? null : (slots.get(detailArea) ?? null)}
+        timeZone={store.meta?.time_zone ?? "UTC"}
+        today={store.meta?.today ?? ""}
+        expanded={expanded.has(detail.id)}
+        onClose={() => {
+          setSelected(null);
+          setDetail(null);
+        }}
+        onSelect={select}
+        onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer", fromDetails: true })}
+        onFocus={requestFocus}
+        onToggle={(id) => void toggle(id)}
         server={server}
-        tab="tree"
-        nodeId={selected ?? ROOT_ID}
-        crumb={isoNode && server ? `Isolated · ${server}` : (server ?? undefined)}
-        title={
-          selected !== null
-            ? (store.nodes.get(selected)?.title ?? "To do")
-            : (isoNode?.title ?? root?.title ?? "To do")
-        }
-        searching={searching}
-        onSearch={() => setSearching((on) => !on)}
-        extra={
-          <div className={`appbar-search ${searching ? "open" : ""}`}>
-            <Search
-              // A new server starts with an empty box.
-              key={server ?? ""}
-              server={server}
-              show={show}
-              supported={canSearch(current)}
-              disabled={tree.kind !== "ready" || !root || replay !== null}
-              onPick={(hit) => {
-                setSearching(false);
-                void pickHit(hit);
-              }}
-            />
-          </div>
-        }
-        status={
-          changedAt
-            ? `updated ${clock(changedAt)}${
-                checkedAt && checkedAt.getTime() !== changedAt.getTime()
-                  ? `, checked ${clock(checkedAt)}`
-                  : ""
-              }`
-            : undefined
-        }
-        options={
-          <>
-            <OptGroup label="Server">
-              <ServerPicker servers={servers} value={server} onChange={choose} />
-            </OptGroup>
-            <OptGroup label="Show" layout="list">
-              <Toggle label="Done tasks" checked={show.done} onChange={() => toggleShown("done")} />
-              <Toggle
-                label="Dropped tasks"
-                checked={show.dropped}
-                onChange={() => toggleShown("dropped")}
-              />
-            </OptGroup>
-            <OptGroup label="Branches" layout="grid2">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void expandAll()}
-                disabled={expandingAll || tree.kind !== "ready" || !root || replay !== null}
-              >
-                {expandingAll ? "Expanding…" : "Expand all"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={collapseAll}
-                disabled={
-                  expandingAll || tree.kind !== "ready" || expanded.size <= 1 || replay !== null
-                }
-              >
-                Collapse all
-              </button>
-            </OptGroup>
-            <OptGroup layout="grid3">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void refresh()}
-                disabled={refreshing || tree.kind === "loading" || replay !== null}
-              >
-                {refreshing ? "Refreshing…" : "Refresh"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void startReplay(selected ?? ROOT_ID)}
-                data-close-sheet
-                disabled={tree.kind !== "ready" || !root || replay !== null || !canReplay(current)}
-                title={
-                  canReplay(current)
-                    ? selected !== null
-                      ? `Replay the history of ${scopeLabel(selected, store.nodes.get(selected)?.title, selected === ROOT_ID)}`
-                      : "Replay the history of the whole tree (select a node to replay just its branch)"
-                    : "Replay needs Spokes 0.4.0 or later"
-                }
-              >
-                {replay?.kind === "loading" ? "Loading history…" : "Replay"}
-              </button>
-              <button
-                type="button"
-                className="btn opt-phone-only"
-                data-close-sheet
-                onClick={() => setLegendOpen((o) => !o)}
-                disabled={tree.kind !== "ready" || !root}
-              >
-                Legend
-              </button>
-            </OptGroup>
-          </>
-        }
       />
+    ) : null;
+
+  const main = (
+    <>
+      <div className={`tree-bar ${isoNode && replay === null ? "isolating" : ""}`}>
+        <span className="tree-crumb">{root?.title ?? "To do"}</span>
+        {isoNode && replay === null && (
+          <div className="tree-iso" role="status">
+            <span className="tree-iso-label">Isolated:</span>
+            <span className="tree-iso-id">{spokeId(isoNode.id)}</span>
+            <span className="tree-iso-title" title={isoNode.title}>
+              {isoNode.title}
+            </span>
+            <button
+              type="button"
+              className="btn tree-iso-exit"
+              onClick={exitIsolate}
+              aria-label={`Exit isolated view of ${spokeId(isoNode.id)}`}
+            >
+              Exit
+            </button>
+          </div>
+        )}
+        <span className="tree-bar-gap" />
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void expandAll()}
+          disabled={expandingAll || tree.kind !== "ready" || !root || replay !== null}
+        >
+          {expandingAll ? "Expanding…" : "Expand all"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={collapseAll}
+          disabled={expandingAll || tree.kind !== "ready" || expanded.size <= 1 || replay !== null}
+        >
+          Collapse all
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void startReplay(replayScope)}
+          disabled={replayDisabled}
+          title={replayTitle}
+        >
+          {replayLabel}
+        </button>
+      </div>
       {(refreshError ?? expandNote ?? (store.truncated && tree.kind === "ready")) && (
         <div className={`notice ${refreshError ? "warn" : ""}`} role="status">
           {refreshError ??
@@ -1009,27 +1072,8 @@ export function App(): ReactElement {
             "Large tree: only the first levels are loaded. Branches load when you open them."}
         </div>
       )}
-      <main className="main">
+      <div className="main tree-main">
         {body}
-        {isoNode && replay === null && (
-          <>
-            <div className="iso-frame" aria-hidden="true" />
-            <div className="iso-bar">
-              <div className="iso-pill">
-                <span className="iso-label">Isolated</span>
-                <span className="iso-title">{isoNode.title}</span>
-                <button
-                  type="button"
-                  className="iso-exit"
-                  aria-label="Exit isolated view"
-                  onClick={exitIsolate}
-                >
-                  <Icon name="close" size="1rem" />
-                </button>
-              </div>
-            </div>
-          </>
-        )}
         {ready && replay?.kind === "ready" && (
           <ReplayBar
             scope={scopeLabel(
@@ -1066,29 +1110,100 @@ export function App(): ReactElement {
             </button>
           </div>
         )}
-        {tree.kind === "ready" && root && <Legend open={legendOpen} onToggle={setLegendOpen} />}
+        {tree.kind === "ready" && root && <Legend />}
         {current && current.status !== "ok" && tree.kind !== "error" && (
           <div className="notice warn floating">{current.message}</div>
         )}
-      </main>
-      {detail && server && (
-        <DetailPanel
-          detail={detail}
-          fromTree={store.nodes.get(detail.id)}
-          timeZone={store.meta?.time_zone ?? "UTC"}
-          today={store.meta?.today ?? ""}
-          expanded={expanded.has(detail.id)}
-          onClose={() => {
-            setSelected(null);
-            setDetail(null);
-          }}
-          onSelect={select}
-          onToggle={(id) => void toggle(id)}
-          server={server}
-          onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer", fromDetails: true })}
-        />
-      )}
-      {menu && menuNode && server && (
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      <Shell
+        phoneTitle={root?.title ?? "To do"}
+        main={main}
+        options={
+          <section className="side-section" aria-labelledby="sheet-tree">
+            <h3 id="sheet-tree" className="side-heading">
+              Tree
+            </h3>
+            <button
+              type="button"
+              className="btn"
+              data-close-sheet
+              onClick={() => void startReplay(replayScope)}
+              disabled={replayDisabled}
+              title={replayTitle}
+            >
+              {replayLabel}
+            </button>
+          </section>
+        }
+        panel={panel}
+        sidebar={{
+          view: "tree",
+          links: {
+            tree: server ? treeUrl(server, shown, nextOnly) : "/",
+            backlog: server ? backlogUrl(server, ROOT_ID, shown, undefined, nextOnly) : "/",
+            kanban: server ? kanbanUrl(server, ROOT_ID, undefined, shown, nextOnly) : null,
+            tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
+          },
+          find: (
+            // Find jumps in the live tree: it rests while a replay is showing.
+            <div style={{ display: "contents" }} inert={replay !== null}>
+              <FindBox
+                server={server}
+                show={shown}
+                nodes={() => store.nodes.values()}
+                onJump={(id) => void jump(id).then(() => glowAt(id))}
+                onPick={(hit) => void pickHit(hit).then(() => glowAt(hit.id))}
+              />
+            </div>
+          ),
+          areas,
+          shown,
+          onToggleDone: toggleDone,
+          onToggleDropped: toggleDropped,
+          nextOnly,
+          onToggleNext: toggleNextOnly,
+          serverName: server,
+          server: (
+            <label className="picker">
+              <span className="sr-only">Server</span>
+              <select
+                value={server ?? ""}
+                onChange={(e) => {
+                  choose(e.target.value);
+                }}
+                disabled={!servers || servers.length === 0}
+              >
+                {(servers ?? []).map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.name}
+                    {s.status === "ok"
+                      ? s.version
+                        ? ` (${s.version})`
+                        : ""
+                      : ` (${s.status.replace("_", " ")})`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ),
+          refresh: {
+            onClick: () => void refresh(),
+            busy: refreshing,
+            disabled: refreshing || tree.kind === "loading" || replay !== null,
+            caption:
+              (changedAt ? `Updated ${clock(changedAt)}` : "") +
+              (checkedAt && changedAt && checkedAt.getTime() !== changedAt.getTime()
+                ? ` · checked ${clock(checkedAt)}`
+                : ""),
+          },
+        }}
+      />
+      {menu && menuNode && (
         <NodeActions
           via={menu.via}
           x={menu.x}
@@ -1097,7 +1212,21 @@ export function App(): ReactElement {
           title={menuNode.title}
           onClose={closeMenu}
           items={[
-            // The details' own ⋯ button: they are already open.
+            ...(menuNode.child_count > 0 && server
+              ? [
+                  {
+                    label: "View Backlog",
+                    icon: "backlog" as const,
+                    href: backlogUrl(server, menuNode.id, shown, undefined, nextOnly),
+                  },
+                  {
+                    label: "View Kanban",
+                    icon: "board" as const,
+                    href: kanbanUrl(server, menuNode.id, undefined, shown, nextOnly),
+                  },
+                ]
+              : []),
+            // The details' own button opened this menu: they are already showing.
             ...(menu.fromDetails
               ? []
               : [
@@ -1149,11 +1278,11 @@ export function App(): ReactElement {
                   },
                 ]
               : []),
-            ...linkActions(server, menuNode, { tree: false, isolate: false }),
+            ...(server ? copyActions(server, menuNode) : []),
           ]}
         />
       )}
-    </div>
+    </>
   );
 }
 

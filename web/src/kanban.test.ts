@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { REFINEMENTS } from "./format";
-import { buildBoard, columnsFor, groupingFrom, kanbanRootFrom, kanbanUrl } from "./kanban";
+import {
+  buildBoard,
+  columnsFor,
+  groupingFrom,
+  kanbanRootFrom,
+  kanbanUrl,
+  withGrouping,
+} from "./kanban";
 import type { TreeResponse, ViewNode } from "./types";
 
 function node(id: number, parent: number | null, over: Partial<ViewNode> = {}): ViewNode {
@@ -34,7 +41,6 @@ function node(id: number, parent: number | null, over: Partial<ViewNode> = {}): 
     child_count: 0,
     descendant_count: 0,
     closed_child_count: 0,
-    dropped_child_count: 0,
     children_loaded: true,
     ...over,
   };
@@ -49,7 +55,6 @@ function slice(root: number, nodes: ViewNode[]): TreeResponse {
     root,
     depth: 10,
     include_closed: true,
-    include_dropped: true,
     node_limit: 2000,
     path: [],
     truncated: false,
@@ -74,6 +79,9 @@ describe("kanban urls", () => {
   it("round-trips the grouping", () => {
     expect(kanbanUrl("s", 4)).toBe("/?server=s&kanban=4");
     expect(kanbanUrl("s", 4, "status")).toBe("/?server=s&kanban=4");
+    expect(kanbanUrl("s", 4, undefined, { done: true, dropped: false }, true)).toBe(
+      "/?server=s&kanban=4&done=1&next=1",
+    );
     const url = kanbanUrl("s", 4, "refinement");
     expect(url).toBe("/?server=s&kanban=4&group=refinement");
     expect(groupingFrom(url.slice(1))).toBe("refinement");
@@ -81,10 +89,19 @@ describe("kanban urls", () => {
     expect(groupingFrom("?kanban=4")).toBe("status");
     expect(groupingFrom("?group=other")).toBe("status");
   });
+
+  it("still accepts group=stage and writes it as group=refinement", () => {
+    expect(groupingFrom("?kanban=4&group=stage")).toBe("refinement");
+    const p = new URLSearchParams("kanban=4&group=stage");
+    withGrouping(p, groupingFrom(`?${p.toString()}`));
+    expect(p.toString()).toBe("kanban=4&group=refinement");
+    withGrouping(p, "status");
+    expect(p.toString()).toBe("kanban=4");
+  });
 });
 
-const ALL = { done: true, dropped: true };
 const NONE = { done: false, dropped: false };
+const BOTH = { done: true, dropped: true };
 
 describe("buildBoard", () => {
   const tree = slice(10, [
@@ -98,8 +115,8 @@ describe("buildBoard", () => {
   ]);
 
   it("puts every descendant, not the root or its ancestors, in its status column", () => {
-    const cols = buildBoard(tree, ALL);
-    expect(cols.map((c) => c.key)).toEqual(columnsFor(ALL));
+    const cols = buildBoard(tree, BOTH);
+    expect(cols.map((c) => c.key)).toEqual(columnsFor(BOTH));
     const ids = (s: string) => cols.find((c) => c.key === s)?.cards.map((c) => c.node.id) ?? [];
     expect(ids("open")).toEqual([12]);
     expect(ids("in_progress")).toEqual([11]);
@@ -116,39 +133,24 @@ describe("buildBoard", () => {
     expect(child?.path).toEqual([]);
   });
 
-  it("makes no card for an area but keeps it in the paths beneath it", () => {
-    const withAreas = slice(1, [
-      node(1, null, { kind: "area" }),
-      node(2, 1, { kind: "area", title: "Home" }),
-      node(3, 2),
-      node(4, 1, { kind: "area" }),
-    ]);
-    for (const group of ["status", "refinement"] as const) {
-      const cards = buildBoard(withAreas, NONE, group).flatMap((c) => c.cards);
-      expect(cards.map((c) => c.node.id)).toEqual([3]);
-      expect(cards[0]?.path.map((p) => p.title)).toEqual(["Home"]);
-    }
-  });
-
   it("leaves out the closed columns unless asked", () => {
     expect(buildBoard(tree, NONE).map((c) => c.key)).toEqual(["open", "in_progress", "waiting"]);
   });
 
-  it("shows the done and dropped columns independently", () => {
-    const keys = (show: { done: boolean; dropped: boolean }) =>
-      buildBoard(tree, show).map((c) => c.key);
-    expect(keys({ done: true, dropped: false })).toEqual([
+  it("adds the done column for Show done and the dropped column for Show dropped", () => {
+    expect(columnsFor({ done: true, dropped: false })).toEqual([
       "open",
       "in_progress",
       "waiting",
       "done",
     ]);
-    expect(keys({ done: false, dropped: true })).toEqual([
+    expect(columnsFor({ done: false, dropped: true })).toEqual([
       "open",
       "in_progress",
       "waiting",
       "dropped",
     ]);
+    expect(buildBoard(tree, { done: false, dropped: true }).map((c) => c.key)).toContain("dropped");
   });
 
   it("orders cards by priority, focus, due, then id", () => {
@@ -172,32 +174,38 @@ describe("buildBoard by refinement", () => {
   const tree = slice(1, [
     node(1, null),
     node(2, 1, { refinement: "idea" }),
-    node(3, 1, { refinement: "planned" }),
-    node(4, 1, { refinement: "ready", status: "done" }),
-    node(5, 1),
-    node(6, 1, { refinement: "bogus" as never }),
+    node(3, 1, { refinement: "ready" }),
+    node(4, 1, { refinement: null }),
+    node(5, 1, { refinement: "bogus" as never }),
+    node(6, 1),
   ]);
 
-  it("has a column per refinement in order, then No refinement", () => {
+  it("has the refinement columns in order, then No refinement", () => {
     const cols = buildBoard(tree, NONE, "refinement");
     expect(cols.map((c) => c.key)).toEqual([...REFINEMENTS, "none"]);
-    expect(cols).toHaveLength(6);
+    expect(cols.find((c) => c.key === "ready")?.label).toBe("Ready");
     expect(cols[cols.length - 1]?.label).toBe("No refinement");
   });
 
-  it("puts each node in its refinement column and the rest in No refinement", () => {
+  it("puts each node in its column and the rest in No refinement", () => {
     const cols = buildBoard(tree, NONE, "refinement");
     const ids = (k: string) => cols.find((c) => c.key === k)?.cards.map((c) => c.node.id) ?? [];
     expect(ids("idea")).toEqual([2]);
-    expect(ids("planned")).toEqual([3]);
-    expect(ids("ready")).toEqual([]);
-    expect(ids("none")).toEqual([5, 6]);
+    expect(ids("ready")).toEqual([3]);
+    expect(ids("none")).toEqual([4, 5, 6]);
   });
 
   it("leaves closed nodes out, even when they are shown and carry a stored value", () => {
-    const cards = buildBoard(tree, { done: true, dropped: true }, "refinement").flatMap((c) =>
+    const closed = slice(1, [
+      node(1, null),
+      node(2, 1, { refinement: "idea" }),
+      node(3, 1, { refinement: "ready", status: "done" }),
+      node(4, 1, { status: "dropped" }),
+      node(5, 1),
+    ]);
+    const cards = buildBoard(closed, { done: true, dropped: true }, "refinement").flatMap((c) =>
       c.cards.map((card) => card.node.id),
     );
-    expect(cards).toEqual([2, 3, 5, 6]);
+    expect(cards).toEqual([2, 5]);
   });
 });

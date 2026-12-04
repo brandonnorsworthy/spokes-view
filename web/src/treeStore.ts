@@ -96,33 +96,6 @@ export function ancestors(store: Store, id: number): number[] {
   return out.reverse();
 }
 
-/** The next thing to do to get a node into the store (see [`revealStep`]). */
-export type Reveal =
-  { kind: "ready" } | { kind: "fetch"; id: number } | { kind: "blocked"; id: number };
-
-/**
- * Walks `chain` (the root down to a target node, e.g. a search hit's path plus its id)
- * and says what is missing: `fetch` the branch under the first node whose child on the
- * chain is not loaded yet, `blocked` when that branch was already fetched (`tried`) and
- * the child is still absent (hidden, or moved since), or `ready` when all are loaded.
- */
-export function revealStep(
-  store: Store,
-  chain: readonly number[],
-  tried: ReadonlySet<number>,
-): Reveal {
-  const first = chain[0];
-  if (first === undefined) return { kind: "ready" };
-  if (!store.nodes.has(first)) return { kind: "blocked", id: first };
-  for (let i = 1; i < chain.length; i++) {
-    const id = chain[i] as number;
-    if (store.nodes.has(id)) continue;
-    const parent = chain[i - 1] as number;
-    return tried.has(parent) ? { kind: "blocked", id } : { kind: "fetch", id: parent };
-  }
-  return { kind: "ready" };
-}
-
 /**
  * The expansion after "Close others" on `id`: the root, the path down to `id`, and the
  * branches already open at or below `id`. Every other branch closes; nothing is fetched.
@@ -138,10 +111,16 @@ export function closeOthers(store: Store, expanded: ReadonlySet<number>, id: num
   return keep;
 }
 
+/** Nodes to open at first load: fewer on a phone, where the graph is smaller. */
+export function initialBudget(viewportWidth: number): number {
+  return viewportWidth < 600 ? 60 : 150;
+}
+
 /**
  * The expansion to start with on a server's first load: open levels from the root down
  * while the number of drawn nodes stays at or under `budget`.
  */
+
 export function initialExpansion(store: Store, budget = 150): Set<number> {
   const expanded = new Set<number>();
   if (!store.nodes.has(ROOT_ID)) return expanded;

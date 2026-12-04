@@ -1,12 +1,12 @@
-import { useRef, type PointerEvent, type ReactElement, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type ReactElement } from "react";
 import { backlogUrl } from "./backlog";
+import { BottomSheet } from "./BottomSheet";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { spokeId } from "./format";
 import { LONG_PRESS_MS, type MenuVia } from "./Graph";
 import { Icon, type IconName } from "./Icon";
-import { isolateUrl, kanbanUrl, treeUrl } from "./kanban";
-import { Sheet } from "./Sheet";
+import { kanbanUrl } from "./kanban";
+import { isolateUrl, nodeTreeUrl } from "./urlState";
 
 /** One thing you can do with a node. Every action only views; none changes the tree. */
 export type Action = MenuItem & { hint?: string; icon?: IconName };
@@ -42,9 +42,30 @@ export function toast(text: string): void {
   el.className = "toast";
   el.setAttribute("role", "status");
   el.textContent = text;
-  // Inside an open modal dialog (the board's details) when there is one, or it hides behind it.
-  (document.querySelector("dialog.modal[open]") ?? document.body).appendChild(el);
+  document.body.appendChild(el);
   window.setTimeout(() => el.remove(), 1800);
+}
+
+/** Copying a node's id, or a link to it centred on the tree. */
+export function copyActions(server: string, node: { id: number }): Action[] {
+  const id = spokeId(node.id);
+  return [
+    {
+      label: "Copy ID",
+      icon: "copy",
+      onPick: () => toast(copyText(id) ? `Copied ${id}` : "Couldn't copy"),
+    },
+    {
+      label: "Copy link",
+      icon: "link",
+      onPick: () =>
+        toast(
+          copyText(new URL(nodeTreeUrl(server, node.id), window.location.href).href)
+            ? "Link copied"
+            : "Couldn't copy",
+        ),
+    },
+  ];
 }
 
 /** The view actions every node has: its board and backlog, the tree, and copying it. */
@@ -53,7 +74,6 @@ export function linkActions(
   node: { id: number; child_count: number },
   opts: { tree?: boolean; isolate?: boolean } = {},
 ): Action[] {
-  const id = spokeId(node.id);
   return [
     ...(node.child_count > 0
       ? [
@@ -78,7 +98,7 @@ export function linkActions(
             label: "Show in tree",
             hint: "Centre the tree on it",
             icon: "tree" as const,
-            href: treeUrl(server, node.id),
+            href: nodeTreeUrl(server, node.id),
           },
         ]),
     ...(opts.isolate === false || node.child_count === 0 || node.id === 1
@@ -91,21 +111,7 @@ export function linkActions(
             href: isolateUrl(server, node.id),
           },
         ]),
-    {
-      label: "Copy ID",
-      icon: "copy",
-      onPick: () => toast(copyText(id) ? `Copied ${id}` : "Couldn't copy"),
-    },
-    {
-      label: "Copy link",
-      icon: "link",
-      onPick: () =>
-        toast(
-          copyText(new URL(treeUrl(server, node.id), window.location.href).href)
-            ? "Link copied"
-            : "Couldn't copy",
-        ),
-    },
+    ...copyActions(server, node),
   ];
 }
 
@@ -131,37 +137,20 @@ interface Props {
 /**
  * A node's actions: a bottom sheet for touch, a menu at the pointer for a mouse or keys.
  */
-export function NodeActions(props: Props): ReactElement {
-  // An open modal dialog (the board's details) makes everything outside it unclickable,
-  // so the actions render inside it when one is open, and on the page otherwise.
-  const host = document.querySelector<HTMLDialogElement>("dialog.modal[open]");
-  const body = <NodeActionsBody {...props} />;
-  return host ? createPortal(body, host) : body;
-}
-
-function NodeActionsBody({ via, x, y, id, title, items, onClose }: Props): ReactElement {
-  if (!wantsSheet(via)) {
-    return (
-      <ContextMenu
-        x={x}
-        y={y}
-        heading={`${spokeId(id)} ${title}`}
-        items={items}
-        onClose={onClose}
-      />
-    );
+export function NodeActions({ via, x, y, id, title, items, onClose }: Props): ReactElement {
+  const heading = `${spokeId(id)} ${title}`;
+  const sheet = wantsSheet(via);
+  useSwallowReleaseClick(sheet && via === "touch");
+  if (!sheet) {
+    return <ContextMenu x={x} y={y} heading={heading} items={items} onClose={onClose} />;
   }
   return (
-    <Sheet label={`Actions for ${spokeId(id)}`} onClose={onClose} className="action-sheet">
-      <div className="action-head">
-        <span className="mono muted">{spokeId(id)}</span>
-        <strong>{title}</strong>
-      </div>
+    <BottomSheet open title={heading} onClose={onClose}>
       <div className="action-list">
         {items.map((item) => {
           const body = (
             <>
-              <span className="action-icon">
+              <span className="action-icon" aria-hidden="true">
                 {item.icon && <Icon name={item.icon} size="1.25rem" />}
               </span>
               <span className="action-text">
@@ -189,11 +178,40 @@ function NodeActionsBody({ via, x, y, id, title, items, onClose }: Props): React
           );
         })}
       </div>
-      <button type="button" className="action-cancel" onClick={onClose}>
-        Cancel
-      </button>
-    </Sheet>
+    </BottomSheet>
   );
+}
+
+/**
+ * A long-press opens the sheet while the finger is still down, so the click that ends the
+ * press lands on the sheet's backdrop and would close it at once. While `armed`, that one
+ * click (and the browser's own long-press menu) is swallowed; a new press disarms it.
+ */
+function useSwallowReleaseClick(armed: boolean): void {
+  useEffect(() => {
+    if (!armed) return;
+    let pending = true;
+    const onDown = (): void => {
+      pending = false;
+    };
+    const onClick = (e: Event): void => {
+      if (!pending) return;
+      pending = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onContextMenu = (e: Event): void => {
+      if (pending) e.preventDefault();
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("contextmenu", onContextMenu, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("contextmenu", onContextMenu, true);
+    };
+  }, [armed]);
 }
 
 /**

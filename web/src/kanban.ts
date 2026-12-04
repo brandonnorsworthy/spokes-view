@@ -1,6 +1,6 @@
 import { isClosed, REFINEMENT_LABEL, REFINEMENTS, refinementOf, STATUS_LABEL } from "./format";
 import type { Crumb, Shown, Status, TreeResponse, ViewNode } from "./types";
-import { ISOLATE_PARAM, NODE_PARAM, withShown } from "./urlState";
+import { withNext, withShown } from "./urlState";
 
 /** URL parameter that turns the page into a kanban board of one node's descendants. */
 export const KANBAN_PARAM = "kanban";
@@ -11,29 +11,34 @@ export const GROUP_PARAM = "group";
 /** What the board's columns stand for. */
 export type Grouping = "status" | "refinement";
 
-/** The grouping from a query string: refinement only for `group=refinement`, status otherwise. */
+/**
+ * The grouping from a query string: refinement for `group=refinement` (or the older
+ * `group=stage`), status otherwise.
+ */
 export function groupingFrom(search: string): Grouping {
-  return new URLSearchParams(search).get(GROUP_PARAM) === "refinement" ? "refinement" : "status";
+  const raw = new URLSearchParams(search).get(GROUP_PARAM);
+  return raw === "refinement" || raw === "stage" ? "refinement" : "status";
+}
+
+/** Writes `group` into `params`: `group=refinement`, removed for status. */
+export function withGrouping(params: URLSearchParams, group: Grouping): void {
+  if (group === "refinement") params.set(GROUP_PARAM, "refinement");
+  else params.delete(GROUP_PARAM);
 }
 
 /** The page that shows `id`'s descendants on `server` as a kanban board. */
-export function kanbanUrl(server: string, id: number, group?: Grouping, show?: Shown): string {
+export function kanbanUrl(
+  server: string,
+  id: number,
+  group?: Grouping,
+  show?: Shown,
+  next?: boolean,
+): string {
   const q = new URLSearchParams({ server, [KANBAN_PARAM]: String(id) });
-  if (group === "refinement") q.set(GROUP_PARAM, "refinement");
+  if (group) withGrouping(q, group);
   if (show) withShown(q, show);
+  if (next) withNext(q, next);
   return `/?${q.toString()}`;
-}
-
-/** The tree page on `server`, centred on node `id` (the root, or no id, is the plain tree). */
-export function treeUrl(server: string, id?: number): string {
-  const q = new URLSearchParams({ server });
-  if (id !== undefined && id !== 1) q.set(NODE_PARAM, String(id));
-  return `/?${q.toString()}`;
-}
-
-/** The tree page on `server`, centred on node `id` and laid out from it alone (isolated). */
-export function isolateUrl(server: string, id: number): string {
-  return `${treeUrl(server, id)}&${ISOLATE_PARAM}=${String(id)}`;
 }
 
 /** The board's root id from a query string, or null when the page is the graph. */
@@ -92,9 +97,8 @@ export function compareNodes(x: ViewNode, y: ViewNode): number {
 }
 
 /**
- * Every task beneath the slice's root, in one column per status or refinement, each with
- * its path below the root so a flattened card still says where it lives. Areas are never
- * cards, since they never finish; they only appear in the paths of the tasks under them.
+ * Every node beneath the slice's root, in one column per status or refinement, each with its path
+ * below the root so a flattened card still says where it lives.
  */
 export function buildBoard(slice: TreeResponse, show: Shown, group: Grouping = "status"): Column[] {
   const byId = new Map(slice.nodes.map((n) => [n.id, n]));
@@ -116,7 +120,7 @@ export function buildBoard(slice: TreeResponse, show: Shown, group: Grouping = "
   const columns: Column[] =
     group === "refinement"
       ? [
-          ...REFINEMENTS.map((s) => ({ key: s, label: REFINEMENT_LABEL[s], cards: [] as Card[] })),
+          ...REFINEMENTS.map((r) => ({ key: r, label: REFINEMENT_LABEL[r], cards: [] as Card[] })),
           { key: "none", label: "No refinement", cards: [] as Card[] },
         ]
       : columnsFor(show).map((s) => ({
@@ -128,7 +132,7 @@ export function buildBoard(slice: TreeResponse, show: Shown, group: Grouping = "
   const keyOf = (n: ViewNode): string =>
     group === "refinement" ? (refinementOf(n) ?? "none") : n.status;
   for (const n of slice.nodes) {
-    if (n.id === slice.root || n.kind === "area") continue;
+    if (n.id === slice.root) continue;
     // Closed work has no refinement, so that board leaves it out.
     if (group === "refinement" && isClosed(n)) continue;
     const path = pathOf(n);

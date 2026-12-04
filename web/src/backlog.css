@@ -1,0 +1,253 @@
+/* ---- backlog list ---- */
+/* breadcrumb row, then the filter toolbar; both stay put while the rows scroll */
+.bl-crumbs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 52px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+.bl-path {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.bl-crumbs strong {
+  white-space: nowrap;
+}
+.bl-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 52px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.toolbar-gap {
+  flex: 1;
+}
+.bl-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.bl-ring {
+  flex: none;
+}
+.bl-ring-track {
+  fill: var(--bg-2);
+  stroke: var(--rim);
+  stroke-width: 2;
+}
+.bl-ring-arc {
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.backlog .row.selected {
+  background-color: var(--bg-3);
+}
+.backlog .row.selected .row-title {
+  font-weight: 600;
+}
+.toolbar .filter {
+  display: block;
+  flex: none;
+}
+.toolbar .filter-text {
+  flex: 1 1 14rem;
+  max-width: 28rem;
+  min-width: 8rem;
+}
+.toolbar .filter-text input {
+  width: 100%;
+}
+.toolbar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+/* the controls after the filter: inline on desktop, their own scrolling row on a phone */
+.toolbar-rest {
+  display: contents;
+}
+.message .btn {
+  display: flex;
+  margin-top: var(--sp-3);
+}
+.backlog {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0 1.5rem;
+}
+.backlog .row {
+  --indent: 1.25rem;
+  --row-accent: var(--open);
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  box-sizing: border-box;
+  height: var(--ctl-h);
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--row-accent);
+  /* one 1px guide per indent level, drawn from --depth */
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--rim) 0 1px,
+    transparent 1px var(--indent)
+  );
+  background-size: calc(var(--depth) * var(--indent)) 100%;
+  background-position: 0.4rem 0;
+  background-repeat: no-repeat;
+}
+.backlog .row[data-status="in_progress"] {
+  --row-accent: var(--in-progress);
+}
+.backlog .row[data-status="waiting"] {
+  --row-accent: var(--waiting);
+}
+.backlog .row[data-status="done"] {
+  --row-accent: var(--done);
+}
+.backlog .row[data-status="dropped"] {
+  --row-accent: var(--dropped);
+}
+.backlog .row[data-status="dropped"] .row-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+/* Epics stand out in the list. */
+.backlog .row.epic {
+  background-color: color-mix(in srgb, var(--t-epic) 12%, var(--bg-2));
+}
+.backlog .row.epic .row-title {
+  font-weight: 700;
+}
+.backlog .row.deferred {
+  opacity: 0.6;
+}
+.backlog .twisty {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.backlog button.twisty:hover {
+  color: var(--text);
+}
+.backlog .row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  align-self: stretch;
+  padding: 0 0.4rem;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+.backlog .row-main:hover,
+.backlog .row-main:focus-visible {
+  background: var(--bg-hover);
+}
+.backlog .row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backlog .row-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  justify-content: flex-end;
+  font-size: var(--fs-xs);
+}
+.backlog .row-meta .mono {
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 760px) {
+  .bl-crumbs {
+    height: auto;
+    min-height: 44px;
+    padding: 0 var(--sp-3);
+  }
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
+  }
+  .toolbar-gap {
+    display: none;
+  }
+  .toolbar .filter-text {
+    flex: 0 0 100%;
+    max-width: none;
+  }
+  .toolbar-rest {
+    display: flex;
+    flex: 0 0 100%;
+    gap: var(--sp-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .backlog {
+    padding: 0.4rem 0.4rem 1.5rem;
+  }
+  .backlog .row-meta .mono,
+  .backlog .row-meta .muted {
+    display: none;
+  }
+}
+
+/* A row a find or search pick jumped to glows for a moment. */
+.backlog .row.found {
+  animation: row-found 1.8s ease-out;
+}
+@keyframes row-found {
+  0%,
+  40% {
+    box-shadow:
+      0 0 0 3px var(--accent),
+      0 0 24px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .backlog .row.found {
+    animation: none;
+    outline: 3px solid var(--accent);
+  }
+}

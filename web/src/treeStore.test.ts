@@ -4,11 +4,11 @@ import {
   buildStore,
   closeOthers,
   fullExpansion,
+  initialBudget,
   initialExpansion,
   knownChildren,
   missingChildren,
   needsFetch,
-  revealStep,
   ROOT_ID,
 } from "./treeStore";
 import type { TreeResponse, ViewNode } from "./types";
@@ -44,7 +44,6 @@ function node(id: number, parent: number | null, over: Partial<ViewNode> = {}): 
     child_count: 0,
     descendant_count: 0,
     closed_child_count: 0,
-    dropped_child_count: 0,
     children_loaded: true,
     ...over,
   };
@@ -59,7 +58,6 @@ function slice(root: number, nodes: ViewNode[], truncated = false): TreeResponse
     root,
     depth: 3,
     include_closed: false,
-    include_dropped: false,
     node_limit: 2000,
     path: [],
     truncated,
@@ -171,51 +169,6 @@ describe("fullExpansion", () => {
   });
 });
 
-describe("revealStep", () => {
-  // 1 -> 2 -> 4 -> 6, where only 1, 2 and 3 are loaded at first.
-  const first = slice(1, [
-    node(1, null, { child_count: 2, descendant_count: 5 }),
-    node(2, 1, { child_count: 1, descendant_count: 2, children_loaded: false }),
-    node(3, 1),
-  ]);
-  const branch2 = slice(2, [
-    node(2, 1, { child_count: 1, descendant_count: 2 }),
-    node(4, 2, { child_count: 1, descendant_count: 1, children_loaded: false }),
-  ]);
-  const branch4 = slice(4, [node(4, 2, { child_count: 1, descendant_count: 1 }), node(6, 4)]);
-  const chain = [1, 2, 4, 6];
-
-  it("fetches the branches down to the node, one level of gap at a time", () => {
-    const tried = new Set<number>();
-    expect(revealStep(buildStore([first]), chain, tried)).toEqual({ kind: "fetch", id: 2 });
-    tried.add(2);
-    expect(revealStep(buildStore([first, branch2]), chain, tried)).toEqual({
-      kind: "fetch",
-      id: 4,
-    });
-    tried.add(4);
-    expect(revealStep(buildStore([first, branch2, branch4]), chain, tried)).toEqual({
-      kind: "ready",
-    });
-  });
-
-  it("is ready at once for a node already loaded", () => {
-    expect(revealStep(buildStore([first]), [1, 3], new Set())).toEqual({ kind: "ready" });
-    expect(revealStep(buildStore([first]), [1], new Set())).toEqual({ kind: "ready" });
-  });
-
-  it("gives up when a fetched branch still lacks the node (hidden or moved)", () => {
-    expect(revealStep(buildStore([first, branch2]), [1, 2, 9], new Set([2]))).toEqual({
-      kind: "blocked",
-      id: 9,
-    });
-  });
-
-  it("is blocked when the root itself is not loaded", () => {
-    expect(revealStep(buildStore([]), chain, new Set())).toEqual({ kind: "blocked", id: 1 });
-  });
-});
-
 describe("closeOthers", () => {
   const store = buildStore([
     slice(1, [
@@ -261,6 +214,17 @@ describe("closeOthers", () => {
     const input = new Set([2]);
     expect(closeOthers(store, input, 3).has(ROOT_ID)).toBe(true);
     expect([...input]).toEqual([2]);
+  });
+});
+
+describe("initialBudget", () => {
+  it("is smaller on a phone", () => {
+    expect(initialBudget(390)).toBe(60);
+    expect(initialBudget(599)).toBe(60);
+  });
+  it("is the full budget from 600px up", () => {
+    expect(initialBudget(600)).toBe(150);
+    expect(initialBudget(1440)).toBe(150);
   });
 });
 

@@ -75,7 +75,7 @@ async function getJson<T>(
 const enc = encodeURIComponent;
 
 /** `include_closed` is the done nodes, `include_dropped` the dropped ones (Spokes 0.6.0+). */
-function showParams(show: Shown): string {
+export function showParams(show: Shown): string {
   return `include_closed=${String(show.done)}&include_dropped=${String(show.dropped)}`;
 }
 
@@ -132,7 +132,6 @@ export async function fetchHistory(
   return r.data;
 }
 
-/** Ranked matches for `query` (Spokes 0.5.0+): typos, aliases and notes count. */
 /** The nodes marked tracked through MCP, with progress (Spokes 0.15.0+). */
 export function fetchTracked(
   server: string,
@@ -142,6 +141,7 @@ export function fetchTracked(
   return getJson<TrackedResponse>(`/api/servers/${enc(server)}/tracked`, etag, signal);
 }
 
+/** Ranked matches for `query` (Spokes 0.5.0+): typos, aliases and notes count. */
 export async function fetchSearch(
   server: string,
   query: string,

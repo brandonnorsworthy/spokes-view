@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { backlogUrl } from "./backlog";
-import { isolateUrl, kanbanUrl, treeUrl } from "./kanban";
 import {
   filterFrom,
   isolateFrom,
+  isolateUrl,
+  nextFrom,
   nodeFrom,
+  nodeTreeUrl,
   shownFrom,
   withFilter,
   withIsolate,
+  withNext,
   withShown,
 } from "./urlState";
 
@@ -28,6 +30,23 @@ describe("shown in the URL", () => {
   });
 });
 
+describe("only what's next in the URL", () => {
+  it("round-trips and omits it when off", () => {
+    const p = new URLSearchParams("server=Home");
+    withNext(p, true);
+    expect(p.toString()).toBe("server=Home&next=1");
+    expect(nextFrom(`?${p.toString()}`)).toBe(true);
+    withNext(p, false);
+    expect(p.toString()).toBe("server=Home");
+    expect(nextFrom(`?${p.toString()}`)).toBe(false);
+  });
+  it("treats anything but 1 as off", () => {
+    expect(nextFrom("?next=yes")).toBe(false);
+    expect(nextFrom("?next=0")).toBe(false);
+    expect(nextFrom("")).toBe(false);
+  });
+});
+
 describe("backlog filter in the URL", () => {
   it("round-trips every field", () => {
     const f = { text: "mobile app", type: "feature", refinement: "none" } as const;
@@ -35,6 +54,13 @@ describe("backlog filter in the URL", () => {
     withFilter(p, f);
     expect(filterFrom(`?${p.toString()}`)).toEqual(f);
     expect(p.get("q")).toBe("mobile app");
+  });
+  it("round-trips a spike and a refinement", () => {
+    const f = { text: "", type: "spike", refinement: "ready" } as const;
+    const p = new URLSearchParams();
+    withFilter(p, f);
+    expect(p.toString()).toBe("type=spike&ref=ready");
+    expect(filterFrom(`?${p.toString()}`)).toEqual(f);
   });
   it("omits empty text and any", () => {
     const p = new URLSearchParams("q=old&type=bug&ref=idea");
@@ -60,35 +86,6 @@ describe("node in the URL", () => {
     expect(nodeFrom("?node=1.5")).toBeNull();
     expect(nodeFrom("?node=0")).toBeNull();
     expect(nodeFrom("")).toBeNull();
-  });
-});
-
-describe("link builders", () => {
-  it("keep their plain form without filters", () => {
-    expect(kanbanUrl("Home", 5)).toBe("/?server=Home&kanban=5");
-    expect(kanbanUrl("Home", 5, "refinement")).toBe("/?server=Home&kanban=5&group=refinement");
-    expect(backlogUrl("Home", 5)).toBe("/?server=Home&backlog=5");
-  });
-  it("carry filters when given", () => {
-    expect(kanbanUrl("Home", 5, "status", { done: true, dropped: true })).toBe(
-      "/?server=Home&kanban=5&done=1&dropped=1",
-    );
-    expect(
-      backlogUrl(
-        "Home",
-        5,
-        { done: false, dropped: true },
-        { text: "x", type: "bug", refinement: "any" },
-      ),
-    ).toBe("/?server=Home&backlog=5&dropped=1&q=x&type=bug");
-  });
-  it("treeUrl centres a node except the root", () => {
-    expect(treeUrl("Home", 1017)).toBe("/?server=Home&node=1017");
-    expect(treeUrl("Home", 1)).toBe("/?server=Home");
-    expect(treeUrl("Home")).toBe("/?server=Home");
-  });
-  it("isolateUrl centres and isolates a node", () => {
-    expect(isolateUrl("Home", 96)).toBe("/?server=Home&node=96&isolate=96");
   });
 });
 
@@ -118,5 +115,15 @@ describe("isolate in the URL", () => {
     withIsolate(p, 7);
     withIsolate(p, null);
     expect(p.toString()).toBe("server=Home");
+  });
+});
+
+describe("links to the tree", () => {
+  it("centres the tree on a node, or gives the plain tree for the root", () => {
+    expect(nodeTreeUrl("My Home", 96)).toBe("/?server=My+Home&node=96");
+    expect(nodeTreeUrl("Home", 1)).toBe("/?server=Home");
+  });
+  it("isolates a node's branch", () => {
+    expect(isolateUrl("My Home", 96)).toBe("/?server=My+Home&node=96&isolate=96");
   });
 });

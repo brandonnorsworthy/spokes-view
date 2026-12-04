@@ -41,7 +41,6 @@ function node(id: number, parent: number | null, over: Partial<ViewNode> = {}): 
     child_count: 0,
     descendant_count: 0,
     closed_child_count: 0,
-    dropped_child_count: 0,
     children_loaded: true,
     ...over,
   };
@@ -58,7 +57,6 @@ function slice(root: number, nodes: ViewNode[]): TreeResponse {
     root,
     depth: 10,
     include_closed: false,
-    include_dropped: false,
     node_limit: 2000,
     path: [],
     truncated: false,
@@ -71,6 +69,18 @@ describe("backlog urls", () => {
     const url = backlogUrl("home lab", 42);
     expect(url).toBe("/?server=home+lab&backlog=42");
     expect(backlogRootFrom(url.slice(1))).toBe(42);
+  });
+
+  it("carries the show, filter and next params", () => {
+    const url = backlogUrl(
+      "s",
+      4,
+      { done: true, dropped: true },
+      { text: "a b", type: "bug", refinement: "none" },
+      true,
+    );
+    expect(url).toBe("/?server=s&backlog=4&done=1&dropped=1&q=a+b&type=bug&ref=none&next=1");
+    expect(backlogUrl("s", 4)).toBe("/?server=s&backlog=4");
   });
 
   it("accepts SPOKE-N and rejects junk", () => {
@@ -147,21 +157,24 @@ describe("visibleRows", () => {
     const typed = buildOutline(
       slice(1, [
         node(1, null),
-        node(2, 1, { title: "Epic", type: "epic", refinement: "ready" }),
+        node(2, 1, { title: "Epic", type: "epic", refinement: "understood" }),
         node(3, 2, { title: "Feat", type: "feature", refinement: "planned" }),
         node(4, 2, { title: "Plain" }),
         node(5, 1, { title: "Bug", type: "bug" }),
+        node(6, 1, { title: "Probe", type: "spike", refinement: "ready" }),
       ]),
     );
     const ids = (f: RowFilter) => visibleRows(typed, new Set(), f).map((r) => r.node.id);
 
     it("filters by type only, keeping ancestors", () => {
       expect(ids({ ...NO_FILTER, type: "feature" })).toEqual([2, 3]);
+      expect(ids({ ...NO_FILTER, type: "spike" })).toEqual([6]);
     });
 
     it("filters by refinement only", () => {
       expect(ids({ ...NO_FILTER, refinement: "planned" })).toEqual([2, 3]);
-      expect(ids({ ...NO_FILTER, refinement: "ready" })).toEqual([2]);
+      expect(ids({ ...NO_FILTER, refinement: "understood" })).toEqual([2]);
+      expect(ids({ ...NO_FILTER, refinement: "ready" })).toEqual([6]);
     });
 
     it("none matches nodes without a value, judged on their own", () => {

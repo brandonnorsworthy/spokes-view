@@ -1,0 +1,716 @@
+/* ---- graph ---- */
+.graph,
+.graph-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.graph-svg {
+  transform-origin: 0 0;
+  will-change: transform;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.graph.dragging .graph-svg {
+  cursor: grabbing;
+}
+.edges {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.edges.dim,
+.node.dim {
+  opacity: 0.3;
+}
+.edge-selected {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.node {
+  cursor: pointer;
+}
+.node:focus {
+  outline: none;
+}
+.node:focus-visible .shape {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+.node .shape {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+/* Epics: a hexagon outlined in the epic colour, filled by status like any task. Listed
+   before the selection and "next" outlines so those still show. */
+.node.epic .shape,
+.legend-shape.epic {
+  stroke: var(--t-epic);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.node.epic:focus-visible .shape {
+  stroke: var(--focus);
+}
+.node.root .shape {
+  fill: var(--accent);
+  stroke: none;
+}
+/* A parent: a ring track, with a done arc for its progress. */
+.node .track,
+.legend-track {
+  fill: var(--bg-2);
+  stroke: var(--rim);
+  stroke-width: 2.5;
+}
+.progress-arc,
+.legend-arc {
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+/* An area: a pill in its area colour (set inline), with its label inside. */
+.node .area-pill,
+.legend-pill {
+  stroke: none;
+}
+.area-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  fill: var(--on-area);
+  text-anchor: middle;
+  pointer-events: none;
+}
+.s-open {
+  fill: var(--open);
+  color: var(--open);
+}
+.s-in_progress {
+  fill: var(--in-progress);
+  color: var(--in-progress);
+}
+.s-waiting {
+  fill: var(--waiting);
+  color: var(--waiting);
+}
+.s-done {
+  fill: var(--done);
+  color: var(--done);
+}
+.s-dropped {
+  fill: var(--dropped);
+  color: var(--dropped);
+}
+.node.deferred,
+.legend-shape.deferred {
+  opacity: 0.5;
+}
+.node.s-dropped .label,
+.node.s-done .label {
+  fill: var(--muted);
+}
+.node.s-dropped .label {
+  text-decoration: line-through;
+}
+.node.is-next .shape {
+  stroke: var(--next);
+  stroke-width: 2.5;
+}
+
+.prio {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.prio.inherited {
+  stroke-dasharray: 2 2;
+  opacity: 0.55;
+  stroke-width: 1;
+}
+.prio.own {
+  stroke-width: 2.2;
+}
+@media (prefers-color-scheme: light) {
+  .prio.inherited {
+    stroke-width: 0.9;
+    opacity: 0.4;
+  }
+  .prio.own {
+    stroke-width: 1.6;
+  }
+}
+.prio.p1 {
+  stroke: var(--p1);
+}
+.prio.p2 {
+  stroke: var(--p2);
+}
+.prio.p3 {
+  stroke: var(--p3);
+}
+.prio.p4 {
+  stroke: var(--p4);
+}
+.collapsed-halo,
+.legend-halo {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-dasharray: 1.5 2.5;
+}
+.busy {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  animation: spin 1s linear infinite;
+  transform-origin: 0 0;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* A pill's busy outline marches round instead of spinning about the centre. */
+.busy.pill-busy {
+  animation: march 1s linear infinite;
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy,
+  .busy.pill-busy {
+    animation: none;
+  }
+}
+.alert-dot {
+  fill: var(--alert);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+.toggle .toggle-bg {
+  fill: var(--bg-3);
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.toggle:hover .toggle-bg {
+  stroke: var(--focus);
+}
+.toggle-glyph {
+  stroke: var(--text);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.label {
+  font-family: var(--font-ui);
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.inner-label {
+  text-anchor: middle;
+}
+.node.root .label {
+  font-weight: 700;
+}
+.marker {
+  font-weight: 700;
+}
+.hidden-count {
+  fill: var(--muted);
+  font-weight: 600;
+}
+.m-next {
+  fill: var(--next);
+  color: var(--next);
+}
+.m-focus {
+  fill: var(--focus);
+  color: var(--focus);
+}
+.m-claimed {
+  fill: var(--in-progress);
+  color: var(--in-progress);
+}
+.m-alert {
+  fill: var(--alert);
+  color: var(--alert);
+}
+.m-waiting {
+  fill: var(--waiting);
+  color: var(--waiting);
+}
+.m-due {
+  fill: var(--in-progress);
+  color: var(--in-progress);
+}
+.m-muted {
+  fill: var(--muted);
+  color: var(--muted);
+}
+.selected-ring {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.zoom-buttons {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.zoom-buttons button {
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+.zoom-buttons button:hover {
+  border-color: var(--accent);
+}
+
+/* ---- replay: a floating bar over the tree, and glows on what each step changed ---- */
+.replay {
+  position: absolute;
+  top: var(--sp-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: min(46rem, calc(100% - 2 * var(--sp-3)));
+  padding: var(--sp-2) var(--sp-3);
+  background: color-mix(in srgb, var(--bg-2) 95%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  box-shadow: var(--lift);
+}
+.replay-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.replay-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.replay-title strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.replay-glyph {
+  font-size: var(--fs-sm);
+  font-variant-emoji: text;
+}
+.replay-play {
+  width: calc(var(--ctl-h) + var(--sp-2));
+  border-color: var(--accent);
+}
+.replay-scrub {
+  width: 100%;
+  margin: 2px 0;
+  accent-color: var(--accent);
+}
+.replay-caption {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-height: 1.3em;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.replay-pos,
+.replay-when {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.replay-agent {
+  color: var(--in-progress);
+}
+.replay-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.replay-note {
+  color: var(--alert);
+  font-size: var(--fs-xs);
+}
+.replay-error {
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.replay-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+}
+.replay-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.replay-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.replay-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.key-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+.c-added {
+  color: var(--next);
+}
+.c-done {
+  color: var(--done);
+}
+.c-dropped {
+  color: var(--dropped);
+}
+.c-claimed {
+  color: var(--in-progress);
+}
+.c-waiting {
+  color: var(--waiting);
+}
+.c-moved {
+  color: var(--accent);
+}
+.c-reopened {
+  color: var(--p2);
+}
+.c-edited {
+  color: var(--focus);
+}
+
+.glows {
+  pointer-events: none;
+}
+.glow-branch,
+.glow-branch-wide,
+.glow-branch-halo {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  animation: glow-fade 2.6s ease-out forwards;
+}
+.glow-branch {
+  stroke-width: 5;
+}
+.glow-branch-wide {
+  stroke-width: 14;
+  stroke-opacity: 0.35;
+}
+/* Without the blur filter (fast replay) these layered strokes still read as a glow. */
+.glow-branch-halo {
+  stroke-width: 28;
+  stroke-opacity: 0.14;
+}
+.glow-steady-branch {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-opacity: 0.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.glow-steady {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.glow-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: glow-bloom 2.6s ease-out forwards;
+}
+.glow-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: glow-ring 2.6s ease-out forwards;
+}
+@keyframes glow-fade {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes glow-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  45% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes glow-ring {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow-branch,
+  .glow-branch-wide,
+  .glow-branch-halo,
+  .glow-halo,
+  .glow-ring {
+    animation-duration: 0.01s;
+    animation-delay: 0s;
+  }
+  .glow-ring {
+    display: none;
+  }
+}
+
+/* The phone's replay bar: docked above the tab bar, big touch targets; the rest in a sheet. */
+@media (max-width: 760px) {
+  .replay.replay-phone {
+    position: fixed;
+    top: auto;
+    left: var(--sp-2);
+    right: var(--sp-2);
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--sp-2));
+    z-index: 25;
+    width: auto;
+    transform: none;
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-sheet);
+  }
+  .rp-caption {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    min-width: 0;
+    font-size: var(--fs-sm);
+  }
+  .rp-what {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rp-pos {
+    flex: none;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .replay-phone .replay-scrub {
+    height: 2.25rem;
+    margin: 0;
+  }
+  .rp-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+  }
+  .rp-btn {
+    display: grid;
+    place-items: center;
+    flex: 1 1 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--bg-3);
+    color: var(--text);
+    font: inherit;
+    font-variant-emoji: text;
+    cursor: pointer;
+  }
+  .rp-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .rp-btn.rp-play {
+    flex: 1.6 1 0;
+    min-height: 52px;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+    font-size: var(--fs-lg);
+  }
+  .rp-btn.rp-speed {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* the zoom buttons move above the docked bar; the legend steps aside */
+  .main:has(.replay-phone) .zoom-buttons {
+    bottom: 12.5rem;
+  }
+  .main:has(.replay-phone) .legend {
+    display: none;
+  }
+}
+/* The replay options sheet (phone). */
+.rs-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.rs-jump,
+.rs-speed {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+}
+.rs-jump .btn,
+.rs-speed .btn {
+  min-height: 44px;
+}
+.rs-speed .btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+.bottom-sheet .replay-key {
+  gap: var(--sp-2) var(--sp-4);
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+/* ---- Isolate: the tree bar names the branch shown alone, with the way back ---- */
+.tree-iso {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--waiting) 60%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--waiting) 12%, transparent);
+  font-size: var(--fs-sm);
+}
+.tree-iso-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--waiting);
+}
+.tree-iso-id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.tree-iso-title {
+  min-width: 0;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-iso-exit {
+  flex: none;
+  border-radius: 999px;
+}
+@media (max-width: 760px) {
+  /* The phone hides the tree bar; while isolated it shows just the isolated bar. */
+  .tree-bar.isolating {
+    display: flex;
+    min-height: 0;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .tree-bar.isolating > :not(.tree-iso) {
+    display: none;
+  }
+  .tree-iso {
+    flex: 1 1 auto;
+  }
+  .tree-iso-title {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+  .tree-iso-exit {
+    min-height: 44px;
+  }
+}

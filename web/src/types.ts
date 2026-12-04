@@ -42,8 +42,6 @@ export interface ViewNode {
   answered: boolean;
   repeat: string | null;
   has_notes: boolean;
-  /** The user's raw words are stored on the node (Spokes 0.7.0+; absent on older servers). */
-  has_source?: boolean;
   unplanned: boolean;
   is_step: boolean;
   is_next: boolean;
@@ -54,8 +52,8 @@ export interface ViewNode {
   child_count: number;
   descendant_count: number;
   closed_child_count: number;
-  /** Direct children that are dropped, shown or not (Spokes 0.6.0+). */
-  dropped_child_count: number;
+  /** Direct children that are dropped, shown or not (Spokes 0.6.0+; optional here). */
+  dropped_child_count?: number;
   children_loaded: boolean;
 }
 
@@ -70,7 +68,6 @@ export interface TreeResponse extends Meta {
   root: number;
   depth: number;
   include_closed: boolean;
-  include_dropped: boolean;
   node_limit: number;
   path: Crumb[];
   truncated: boolean;

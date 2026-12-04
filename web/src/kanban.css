@@ -1,0 +1,446 @@
+/* ---- kanban board ---- */
+.kb-bar {
+  position: sticky;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-5);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.kb-crumbs {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kb-crumbs strong {
+  color: var(--text);
+  font-weight: 700;
+}
+.kb-group-label {
+  color: var(--muted);
+}
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.seg button {
+  height: 30px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.seg button:hover {
+  color: var(--text);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--bg-3);
+  color: var(--text);
+}
+.seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board {
+  flex: 1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(15rem, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  align-items: start;
+}
+.column {
+  --col-accent: var(--rim);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.column[data-group="status"][data-key="open"] {
+  --col-accent: var(--open);
+}
+.column[data-group="status"][data-key="in_progress"] {
+  --col-accent: var(--in-progress);
+}
+.column[data-group="status"][data-key="waiting"] {
+  --col-accent: var(--waiting);
+}
+.column[data-group="status"][data-key="done"] {
+  --col-accent: var(--done);
+}
+.column[data-group="status"][data-key="dropped"] {
+  --col-accent: var(--dropped);
+}
+.column[data-group="refinement"][data-key="idea"] {
+  --col-accent: var(--refinement-idea);
+}
+.column[data-group="refinement"][data-key="brainstormed"] {
+  --col-accent: var(--refinement-brainstormed);
+}
+.column[data-group="refinement"][data-key="understood"] {
+  --col-accent: var(--refinement-understood);
+}
+.column[data-group="refinement"][data-key="planned"] {
+  --col-accent: var(--refinement-planned);
+}
+.column[data-group="refinement"][data-key="ready"] {
+  --col-accent: var(--refinement-ready);
+}
+.column h2 {
+  margin: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+}
+.col-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--col-accent);
+  flex: none;
+}
+.column .count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.col-rule {
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--col-accent);
+  opacity: 0.35;
+}
+.empty-slot {
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--rim);
+  border-radius: var(--r-surface);
+  color: var(--dropped);
+  font-size: var(--fs-sm);
+}
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* One column as wide as the board column: long nowrap titles ellipsise instead of widening every card. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  padding: var(--sp-3);
+  cursor: pointer;
+}
+.card:hover {
+  background: var(--bg-hover);
+}
+.card:focus-visible,
+.card[aria-current="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.card[data-status="dropped"] .card-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+/* Epics stand out on the board. */
+.card.epic {
+  border-color: var(--t-epic);
+  border-width: 2px;
+  border-left-width: 6px;
+  background: color-mix(in srgb, var(--t-epic) 12%, var(--bg-2));
+}
+.card.epic .card-title {
+  font-weight: 700;
+}
+.card.deferred {
+  opacity: 0.6;
+}
+.card-path {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.card-meta .mono {
+  font-size: 11px;
+  color: var(--muted);
+  /* Martian Mono's narrow width keeps the id, chips and progress on one line in narrow columns */
+  font-stretch: 87.5%;
+}
+.card-progress {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+.card-bar {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+  display: flex;
+}
+.card-bar > span {
+  background: var(--done);
+}
+
+/* Collapse toggle in a column header; a collapsed column is a narrow strip. */
+.col-fold,
+.col-strip {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.col-fold {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.col-fold:hover,
+.col-strip:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.col-fold:focus-visible,
+.col-strip:focus-visible,
+.col-tab:focus-visible,
+.show-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.col-strip {
+  width: 100%;
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--col-accent);
+  border-radius: var(--r-surface);
+  background: var(--bg-2);
+}
+.col-strip .count {
+  font-size: 11px;
+  color: var(--muted);
+}
+.col-strip-label {
+  writing-mode: vertical-rl;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.show-more {
+  height: 36px;
+  border: 1px dashed var(--rim);
+  border-radius: var(--r-surface);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.show-more:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* Phone column tabs: one per column, the chosen one is the column shown. */
+.col-tabs {
+  flex: none;
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.col-tabs::-webkit-scrollbar {
+  display: none;
+}
+.col-tab {
+  --col-accent: var(--rim);
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+.col-tab .count {
+  font-size: 11px;
+  font-weight: 400;
+}
+.col-tab[aria-selected="true"] {
+  background: var(--bg-3);
+  color: var(--text);
+  border-color: var(--col-accent);
+}
+.col-tab[data-group="status"][data-key="open"] {
+  --col-accent: var(--open);
+}
+.col-tab[data-group="status"][data-key="in_progress"] {
+  --col-accent: var(--in-progress);
+}
+.col-tab[data-group="status"][data-key="waiting"] {
+  --col-accent: var(--waiting);
+}
+.col-tab[data-group="status"][data-key="done"] {
+  --col-accent: var(--done);
+}
+.col-tab[data-group="status"][data-key="dropped"] {
+  --col-accent: var(--dropped);
+}
+.col-tab[data-group="refinement"][data-key="idea"] {
+  --col-accent: var(--refinement-idea);
+}
+.col-tab[data-group="refinement"][data-key="brainstormed"] {
+  --col-accent: var(--refinement-brainstormed);
+}
+.col-tab[data-group="refinement"][data-key="understood"] {
+  --col-accent: var(--refinement-understood);
+}
+.col-tab[data-group="refinement"][data-key="planned"] {
+  --col-accent: var(--refinement-planned);
+}
+.col-tab[data-group="refinement"][data-key="ready"] {
+  --col-accent: var(--refinement-ready);
+}
+
+@media (max-width: 760px) {
+  .kb-bar {
+    padding: 0 var(--sp-3);
+  }
+  .kb-group-label {
+    display: none;
+  }
+  /* Every column side by side, each the board's full width: a swipe snaps to the next one.
+     The board fills the rest of the main area, and each column scrolls on its own. */
+  .board {
+    display: flex;
+    gap: 0;
+    padding: 0;
+    min-height: 0;
+    align-items: stretch;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .board::-webkit-scrollbar {
+    display: none;
+  }
+  .column {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    padding: var(--sp-3) var(--sp-3) var(--sp-5);
+  }
+}
+
+/* A card a find or search pick jumped to glows for a moment. */
+.card.found {
+  animation: card-found 1.8s ease-out;
+}
+@keyframes card-found {
+  0%,
+  40% {
+    box-shadow:
+      0 0 0 3px var(--accent),
+      0 0 24px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.found {
+    animation: none;
+    outline: 3px solid var(--accent);
+  }
+}

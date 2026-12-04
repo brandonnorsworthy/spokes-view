@@ -1,0 +1,527 @@
+/* ---- legend ---- */
+.legend {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  max-height: calc(100% - 1.5rem);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.4rem;
+  align-items: flex-start;
+}
+.legend-body {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  box-shadow: var(--lift);
+  padding: 0.6rem 0.9rem;
+  overflow: auto;
+  max-width: 21rem;
+  font-size: var(--fs-sm);
+}
+.legend-toggle .chev {
+  transition: transform 0.15s;
+  transform: rotate(180deg);
+}
+.legend.open .legend-toggle .chev {
+  transform: none;
+}
+.legend-body h4 {
+  margin: 0.5rem 0 0.2rem;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.legend-body ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.legend-body li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.08rem 0;
+}
+.legend-glyph {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+}
+.legend-shape {
+  stroke: var(--bg);
+}
+
+/* ---- detail panel ----
+   Root: aside.detail-panel (also .panel, which the current pages place in their grid).
+   Docked beside the page, 360px; a bottom sheet at phone width. The modal body reuses
+   the .details rules below. */
+.detail-panel {
+  grid-row: 3;
+  grid-column: 2;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: 100%;
+  overflow: auto;
+  background: var(--bg-2);
+  border-left: 1px solid var(--line);
+  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  min-height: 0;
+}
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 2px;
+  line-height: 1.4;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.crumbs > span {
+  display: inline-flex;
+  min-width: 0;
+}
+.crumb {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.crumb:hover,
+.crumb:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.crumb-sep {
+  flex: none;
+  white-space: pre;
+}
+.crumbs > span:last-child .crumb-sep {
+  display: none;
+}
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.close {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  width: 2rem;
+  height: 2rem;
+  font-size: 1.2rem;
+  cursor: pointer;
+  line-height: 1;
+}
+.close.more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: inherit;
+}
+.details h2 {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  margin: 0.5rem 0 0.25rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.status-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.status-text {
+  font-weight: 600;
+}
+.ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.ids .mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text);
+}
+/* status colours here so the panel does not depend on the graph's stylesheet */
+.detail-panel .s-open,
+.details .s-open {
+  color: var(--open);
+}
+.detail-panel .s-in_progress,
+.details .s-in_progress {
+  color: var(--in-progress);
+}
+.detail-panel .s-waiting,
+.details .s-waiting {
+  color: var(--waiting);
+}
+.detail-panel .s-done,
+.details .s-done {
+  color: var(--done);
+}
+.detail-panel .s-dropped,
+.details .s-dropped {
+  color: var(--dropped);
+}
+
+.dp-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}
+.dp-bar {
+  flex: 1;
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-3);
+}
+.dp-bar-done {
+  background: var(--done);
+}
+.dp-bar-active {
+  background: var(--in-progress);
+}
+.dp-progress-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dp-next {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--sp-3);
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--next);
+  border-radius: var(--r-surface);
+}
+button.dp-next {
+  cursor: pointer;
+}
+button.dp-next:hover,
+button.dp-next:focus-visible {
+  background: var(--bg-hover);
+}
+.dp-next-label {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--next);
+}
+.dp-next-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.dp-next-id {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  align-self: center;
+}
+
+.dp-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dp-children button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--ctl-h, 32px);
+  box-sizing: border-box;
+  padding: var(--sp-1) var(--sp-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+.dp-children button:hover,
+.dp-children button:focus-visible {
+  background: var(--bg-hover);
+}
+.dp-child-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-children .status-text {
+  font-size: var(--fs-xs);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.9rem;
+  margin: 0.6rem 0;
+  font-size: var(--fs-sm);
+}
+.fields .mono {
+  font-size: var(--fs-xs);
+}
+.fields dt {
+  color: var(--muted);
+}
+.fields dd {
+  margin: 0;
+}
+.callout {
+  border-left: 3px solid;
+  padding: 0.4rem 0.7rem;
+  margin: 0.5rem 0;
+  background: var(--bg-3);
+  border-radius: 0 6px 6px 0;
+}
+.callout.question {
+  border-color: var(--waiting);
+}
+.callout.alert {
+  border-color: var(--alert);
+}
+.marker-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.details h3 {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 1.1rem 0 0.35rem;
+}
+.notes {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  background: var(--bg-3);
+  border-radius: var(--r-surface);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+  font-size: 0.9rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+.source {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  background: var(--bg-3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-surface);
+  padding: 0.6rem 0.75rem;
+  margin: 0;
+  font-size: 0.9rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+.events {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 0.88rem;
+}
+.events li {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.events time {
+  color: var(--muted);
+}
+.ev-type {
+  font-weight: 600;
+}
+.ev-detail {
+  color: var(--muted);
+  word-break: break-word;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.8rem;
+}
+.warn {
+  color: var(--alert);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.actions .btn {
+  white-space: nowrap;
+  padding-inline: 0.6rem;
+}
+.actions .btn:first-child:not(:last-child) {
+  flex: 1 1 auto;
+}
+.actions .btn.toggle {
+  flex: 1 1 100%;
+}
+a.btn {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---- graph context menu ---- */
+.context-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 11rem;
+  padding: 0.3rem;
+  margin: 0;
+  list-style: none;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  box-shadow: var(--lift);
+}
+.context-menu .menu-head {
+  padding: 0.25rem 0.6rem 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.25rem;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu button,
+.context-menu a {
+  display: block;
+  box-sizing: border-box;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--r-ctl);
+  padding: 0.35rem 0.6rem;
+  cursor: pointer;
+}
+.context-menu button:hover,
+.context-menu button:focus-visible,
+.context-menu a:hover,
+.context-menu a:focus-visible {
+  background: var(--bg-hover);
+}
+
+@media (max-width: 760px) {
+  .detail-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 70vh;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    box-shadow: var(--lift);
+    z-index: 5;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    transition: height 0.2s ease;
+  }
+  /* Rests at half or full; heights match sheetSnap.ts (55% of the screen; full leaves the
+     top bar and tab bar uncovered). */
+  .shell .shell-panel:has(> .detail-panel[data-snap]) {
+    max-height: none;
+  }
+  .shell .shell-panel > .detail-panel[data-snap="half"] {
+    height: 55dvh;
+    max-height: none;
+  }
+  .shell .shell-panel > .detail-panel[data-snap="full"] {
+    height: max(200px, calc(100dvh - 128px));
+    max-height: none;
+  }
+  .sheet-handle {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    height: 1.5rem;
+    margin: calc(-1 * var(--sp-2)) 0 var(--sp-1);
+    padding: 0.5rem 0;
+    background: none;
+    border: none;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sheet-handle-bar {
+    width: 2.5rem;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  .sheet-handle:focus-visible .sheet-handle-bar {
+    background: var(--muted);
+  }
+  .detail-panel .panel-head {
+    touch-action: none;
+  }
+  .legend-body {
+    max-width: calc(100vw - 1.5rem);
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .detail-panel {
+    transition: none;
+  }
+}

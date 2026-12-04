@@ -6,7 +6,7 @@ import {
   mergePage,
   nextOffset,
   togglesForHit,
-} from "./search";
+} from "./searchQuery";
 import type { SearchHit, SearchResponse } from "./types";
 
 const base = {

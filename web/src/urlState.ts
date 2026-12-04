@@ -11,6 +11,9 @@ export interface UrlFilter {
 /** URL parameter that names the node the tree page should select and centre. */
 export const NODE_PARAM = "node";
 
+/** URL parameter for "Only what's next". */
+export const NEXT_PARAM = "next";
+
 /** Whether "Show done" / "Show dropped" are on, from `done=1` / `dropped=1`. */
 export function shownFrom(search: string): Shown {
   const q = new URLSearchParams(search);
@@ -23,6 +26,25 @@ export function withShown(params: URLSearchParams, show: Shown): void {
   else params.delete("done");
   if (show.dropped) params.set("dropped", "1");
   else params.delete("dropped");
+}
+
+/** Whether "Only what's next" is on, from `next=1`. */
+export function nextFrom(search: string): boolean {
+  return new URLSearchParams(search).get(NEXT_PARAM) === "1";
+}
+
+/** Writes "Only what's next" into `params`: `next=1`, removed when off. */
+export function withNext(params: URLSearchParams, next: boolean): void {
+  if (next) params.set(NEXT_PARAM, "1");
+  else params.delete(NEXT_PARAM);
+}
+
+/** The tree page on `server`, carrying the current Show switches and "Only what's next". */
+export function treeUrl(server: string, show?: Shown, next?: boolean): string {
+  const q = new URLSearchParams({ server });
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
+  return `/?${q.toString()}`;
 }
 
 /** The backlog filter from a query string; anything invalid falls back to "any". */
@@ -70,6 +92,18 @@ export function isolateFrom(search: string): number | null {
 export function withIsolate(params: URLSearchParams, id: number | null): void {
   if (id !== null && id > 1) params.set(ISOLATE_PARAM, String(id));
   else params.delete(ISOLATE_PARAM);
+}
+
+/** The tree page on `server`, centred on node `id`; the root gives the plain tree. */
+export function nodeTreeUrl(server: string, id: number): string {
+  const q = new URLSearchParams({ server });
+  if (id !== 1) q.set(NODE_PARAM, String(id));
+  return `/?${q.toString()}`;
+}
+
+/** The tree page on `server`, centred on node `id` and laid out from it alone (isolated). */
+export function isolateUrl(server: string, id: number): string {
+  return `${nodeTreeUrl(server, id)}&${ISOLATE_PARAM}=${String(id)}`;
 }
 
 /** Rewrites the current URL's query in place (no history entry). */

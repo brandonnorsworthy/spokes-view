@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const REFINEMENTS = ["idea", "brainstormed", "understood", "planned", "ready"];
+const TYPES = ["bug", "feature", "chore", "idea", "epic", "spike"];
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const lightStart = css.indexOf("@media (prefers-color-scheme: light)");
@@ -10,6 +11,9 @@ const themes: Record<string, string> = {
   dark: css.slice(0, lightStart),
   light: css.slice(lightStart),
 };
+
+const STATUSES = ["open", "in-progress", "waiting", "done", "dropped", "alert", "focus", "next"];
+const PRIORITIES = ["p1", "p2", "p3", "p4"];
 
 type Rgb = [number, number, number];
 
@@ -62,4 +66,64 @@ describe("refinement palette", () => {
     const values = REFINEMENTS.map((s) => variable(themes.dark ?? "", `refinement-${s}`));
     expect(new Set(values).size).toBe(5);
   });
+});
+
+describe("type palette", () => {
+  for (const [theme, block] of Object.entries(themes)) {
+    describe(theme, () => {
+      for (const type of TYPES) {
+        it(`--t-${type} is defined and readable on --bg (>= 4.5:1)`, () => {
+          const ratio = contrast(rgb(variable(block, `t-${type}`)), rgb(variable(block, "bg")));
+          expect(ratio).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    });
+  }
+
+  it("uses 6 distinct dark colours", () => {
+    const values = TYPES.map((t) => variable(themes.dark ?? "", `t-${t}`));
+    expect(new Set(values).size).toBe(6);
+  });
+});
+
+describe("base palette", () => {
+  for (const [theme, block] of Object.entries(themes)) {
+    describe(theme, () => {
+      for (const fg of ["text", "muted"]) {
+        for (const bg of ["bg", "bg-2"]) {
+          it(`--${fg} on --${bg} is readable (>= 4.5:1)`, () => {
+            const ratio = contrast(rgb(variable(block, fg)), rgb(variable(block, bg)));
+            expect(ratio).toBeGreaterThanOrEqual(4.5);
+          });
+        }
+      }
+
+      // Dark keeps its original graphics floor; light is held to the text bar.
+      const floor = theme === "light" ? 4.5 : 3;
+      for (const name of [...PRIORITIES, ...STATUSES]) {
+        it(`--${name} is visible on --bg (>= ${floor}:1)`, () => {
+          const ratio = contrast(rgb(variable(block, name)), rgb(variable(block, "bg")));
+          expect(ratio).toBeGreaterThanOrEqual(floor);
+        });
+      }
+    });
+  }
+});
+
+describe("area palette", () => {
+  for (const [theme, block] of Object.entries(themes)) {
+    describe(theme, () => {
+      for (let slot = 1; slot <= 6; slot++) {
+        const area = () => rgb(variable(block, `area-${slot}`));
+        for (const bg of ["bg", "bg-2"]) {
+          it(`--area-${slot} on --${bg} is visible (>= 3:1)`, () => {
+            expect(contrast(area(), rgb(variable(block, bg)))).toBeGreaterThanOrEqual(3);
+          });
+        }
+        it(`--on-area on --area-${slot} is readable (>= 4.5:1)`, () => {
+          expect(contrast(rgb(variable(block, "on-area")), area())).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    });
+  }
 });

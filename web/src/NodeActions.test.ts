@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkActions } from "./NodeActions";
+import { copyActions, linkActions } from "./NodeActions";
 
 const labels = (xs: { label: string }[]) => xs.map((x) => x.label);
 const hrefOf = (xs: ReturnType<typeof linkActions>, label: string) => {
@@ -48,5 +48,11 @@ describe("linkActions", () => {
   it("never offers anything that changes the tree", () => {
     const xs = linkActions("Home", { id: 96, child_count: 3 });
     for (const x of xs) expect(x.label).toMatch(/^(View|Show|Copy|Isolate)\b/);
+  });
+});
+
+describe("copyActions", () => {
+  it("copies the id or a link, and nothing else", () => {
+    expect(labels(copyActions("Home", { id: 96 }))).toEqual(["Copy ID", "Copy link"]);
   });
 });

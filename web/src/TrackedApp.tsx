@@ -1,29 +1,40 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ApiError, fetchTracked } from "./api";
-import { AppBar } from "./AppBar";
+import { FindBox } from "./FindBox";
+import { backlogUrl } from "./backlog";
 import { clock, spokeId } from "./format";
-import type { MenuVia } from "./Graph";
 import { Icon } from "./Icon";
 import { kanbanUrl } from "./kanban";
-import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
+import { initialView, persistView, type Prefs } from "./prefs";
+import { Shell } from "./Shell";
+import { togglesForHit } from "./searchQuery";
+import { percentDone, sortTracked, trackedUrl } from "./tracked";
 import { TypeIcon } from "./TypeIcon";
-import type { TrackedEntry, TrackedResponse } from "./types";
-import { percentDone, sortTracked } from "./tracked";
-import { OptGroup } from "./ViewOptions";
+import type { SearchHit, TrackedEntry, TrackedResponse } from "./types";
+import { NODE_PARAM, treeUrl } from "./urlState";
+import { useAreas } from "./useAreas";
 
 const REFRESH_MS = 30_000;
+const ROOT = 1;
 
 /**
  * The nodes the user follows (marked tracked through MCP, e.g. "track SPOKE-1017"), each
- * with its progress. A tap opens its board; a long-press or right-click shows the rest.
+ * with its progress. A card opens the node's board.
  */
 export function TrackedApp({ server }: { server: string | null }): ReactElement {
+  const [view, setView] = useState<Prefs>(initialView);
+  const { shown, nextOnly } = view;
   const [data, setData] = useState<TrackedResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
   const etag = useRef<string | null>(null);
+  const areas = useAreas(server);
+
+  // The Show switches do not filter this page, but they are kept so the other views match.
+  useEffect(() => {
+    persistView(view);
+  }, [view]);
 
   const load = useCallback(async () => {
     if (!server) return;
@@ -45,14 +56,35 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
     document.title = "Tracked · Spokes view";
     // First load on the next tick (not inside the effect itself), then every 30 s.
     const first = window.setTimeout(() => void load(), 0);
-    const t = window.setInterval(() => void load(), REFRESH_MS);
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_MS);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(t);
     };
   }, [load]);
 
-  const menuEntry = menu ? data?.nodes.find((e) => e.node.id === menu.id) : undefined;
+  const jump = useCallback(
+    (id: number) => {
+      if (server) window.location.assign(kanbanUrl(server, id));
+    },
+    [server],
+  );
+
+  // A server hit that is tracked opens its Kanban; any other opens the tree on it.
+  const pickHit = useCallback(
+    (hit: SearchHit) => {
+      if (!server) return;
+      if (data?.nodes.some((e) => e.node.id === hit.id)) {
+        jump(hit.id);
+        return;
+      }
+      const show = togglesForHit(hit, shown) ?? shown;
+      window.location.assign(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
+    },
+    [server, data, jump, shown, nextOnly],
+  );
 
   let body: ReactElement;
   if (!server) {
@@ -83,11 +115,7 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
       <ol className="tracked-list">
         {sortTracked(data.nodes).map((e) => (
           <li key={e.node.id}>
-            <TrackedCard
-              entry={e}
-              server={server}
-              onMenu={(x, y, via) => setMenu({ id: e.node.id, x, y, via })}
-            />
+            <TrackedCard entry={e} server={server} />
           </li>
         ))}
         <li className="tracked-hint">
@@ -98,60 +126,72 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   }
 
   return (
-    <div className="app kanban-app tracked-app">
-      <AppBar
-        server={server}
-        tab="tracked"
-        nodeId={1}
-        crumb={server ? `${server} · tracked through MCP` : undefined}
-        title="Tracked"
-        status={checkedAt ? `checked ${clock(checkedAt)}` : undefined}
-        options={
-          <OptGroup>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void load()}
-              disabled={refreshing || !server}
-            >
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </button>
-          </OptGroup>
-        }
-      />
-      <main className="main tracked-main">{body}</main>
-      {menu && menuEntry && server && (
-        <NodeActions
-          via={menu.via}
-          x={menu.x}
-          y={menu.y}
-          id={menuEntry.node.id}
-          title={menuEntry.node.title}
-          onClose={() => setMenu(null)}
-          items={linkActions(server, menuEntry.node)}
-        />
-      )}
-    </div>
+    <Shell
+      phoneTitle="Tracked"
+      sidebar={{
+        view: "tracked",
+        links: {
+          tree: server ? treeUrl(server, shown, nextOnly) : "/",
+          backlog: server ? backlogUrl(server, ROOT, shown, undefined, nextOnly) : "/",
+          kanban: server ? kanbanUrl(server, ROOT, undefined, shown, nextOnly) : null,
+          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
+        },
+        find: (
+          <FindBox
+            server={server}
+            show={shown}
+            nodes={() => data?.nodes.map((e) => e.node) ?? []}
+            onJump={jump}
+            onPick={pickHit}
+          />
+        ),
+        areas: areas.map((a) => ({
+          id: a.id,
+          title: a.title,
+          slot: a.slot,
+          count: a.count,
+          ...(server ? { href: kanbanUrl(server, a.id, undefined, shown, nextOnly) } : {}),
+          active: false,
+        })),
+        shown,
+        onToggleDone: () => setView((v) => ({ ...v, shown: { ...v.shown, done: !v.shown.done } })),
+        onToggleDropped: () =>
+          setView((v) => ({ ...v, shown: { ...v.shown, dropped: !v.shown.dropped } })),
+        nextOnly,
+        onToggleNext: () => setView((v) => ({ ...v, nextOnly: !v.nextOnly })),
+        server: server ? <span className="chip">{server}</span> : null,
+        serverName: server,
+        refresh: {
+          onClick: () => void load(),
+          busy: refreshing,
+          disabled: refreshing || !server,
+          caption: checkedAt ? `Updated ${clock(checkedAt)}` : "",
+        },
+      }}
+      panel={null}
+      main={
+        <>
+          <div className="kb-bar">
+            <span className="kb-crumbs">
+              {server ? `${server} · ` : ""}
+              <strong>Tracked</strong> through MCP
+            </span>
+          </div>
+          <div className="tracked-main">{body}</div>
+        </>
+      }
+    />
   );
 }
 
-function TrackedCard({
-  entry,
-  server,
-  onMenu,
-}: {
-  entry: TrackedEntry;
-  server: string;
-  onMenu: (x: number, y: number, via: MenuVia) => void;
-}): ReactElement {
+function TrackedCard({ entry, server }: { entry: TrackedEntry; server: string }): ReactElement {
   const { node, path, progress } = entry;
-  const menu = useNodeMenu(onMenu);
   const pct = percentDone(progress);
   const open = Math.max(0, progress.total - progress.done - progress.in_progress);
-  const share = (n: number) => (progress.total === 0 ? 0 : (n / progress.total) * 100);
+  const share = (n: number): number => (progress.total === 0 ? 0 : (n / progress.total) * 100);
   const complete = progress.total > 0 && progress.done === progress.total;
   return (
-    <a className="tracked-card" href={kanbanUrl(server, node.id)} data-node-id={node.id} {...menu}>
+    <a className="tracked-card" href={kanbanUrl(server, node.id)} data-node-id={node.id}>
       <span className="tracked-top">
         <span className={`tracked-icon ${node.type ? `t-${node.type}` : ""}`} aria-hidden="true">
           {node.type ? <TypeIcon type={node.type} /> : <Icon name="tracked" />}
@@ -173,8 +213,12 @@ function TrackedCard({
       </span>
       <span
         className="tracked-bar"
-        role="img"
-        aria-label={`${String(progress.done)} of ${String(progress.total)} done`}
+        role="progressbar"
+        aria-label="Tasks done"
+        aria-valuemin={0}
+        aria-valuemax={progress.total}
+        aria-valuenow={progress.done}
+        aria-valuetext={`${String(progress.done)} of ${String(progress.total)} done`}
       >
         <span className="bar-done" style={{ width: `${String(share(progress.done))}%` }} />
         <span className="bar-prog" style={{ width: `${String(share(progress.in_progress))}%` }} />

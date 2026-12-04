@@ -1,10 +1,15 @@
-import type { TrackedEntry } from "./types";
+import type { Shown, TrackedEntry } from "./types";
+import { withNext, withShown } from "./urlState";
 
 /** URL parameter that opens the Tracked page. */
 export const TRACKED_PARAM = "tracked";
 
-export function trackedUrl(server: string): string {
-  return `/?${new URLSearchParams({ server, [TRACKED_PARAM]: "1" }).toString()}`;
+/** The Tracked page on `server`, optionally carrying the Show switches and "Only what's next". */
+export function trackedUrl(server: string, show?: Shown, next?: boolean): string {
+  const q = new URLSearchParams({ server, [TRACKED_PARAM]: "1" });
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
+  return `/?${q.toString()}`;
 }
 
 /** Whether the query string asks for the Tracked page. */

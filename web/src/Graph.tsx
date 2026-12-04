@@ -1,18 +1,50 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import type { Layout, NodePos } from "./layout";
-import { clip, isAlert, markers, spokeId, STATUS_LABEL, isEpic } from "./format";
-import { easeInOut, focusTarget, interpolateView, labelFlip } from "./focus";
+import { branchProgress } from "./DetailPanel";
+import {
+  clip,
+  EPIC_SCALE,
+  hexagon,
+  isAlert,
+  isEpic,
+  markers,
+  spokeId,
+  STATUS_LABEL,
+} from "./format";
+import { easeInOut, focusTarget, interpolateView, labelFlip, screenOf } from "./focus";
 import type { View } from "./focus";
 import type { Store } from "./treeStore";
-import { missingChildren, needsFetch } from "./treeStore";
+import { knownChildren, missingChildren, needsFetch } from "./treeStore";
 import type { ViewNode } from "./types";
 import { glyphScale, onScreenGrowth } from "./zoomScale";
+import {
+  fitPadding,
+  inkFits,
+  innerLabelRank,
+  labelledBounds,
+  labelWidth,
+  overflowZoom,
+  placeInnerLabels,
+} from "./labels";
+import type { LabelBox } from "./labels";
 
 const MIN_K = 0.01;
 const MAX_K = 4;
 /** Label font size on screen, px. */
 const FONT = 13.5;
+/** Zoom bucket from which a compact (phone) tree shows its leaves' labels. */
+const COMPACT_LABEL_K = 1.5;
+/** Width of an area pill beyond its label, in label font sizes. */
+const PILL_PAD = 1.8;
+/** Area pill labels are bold, so they run a little wider than the estimate. */
+const PILL_BOLD = 1.08;
+/** Number of area colours (`--area-1` … `--area-6`). */
+const AREA_COLOURS = 6;
+/** Radius of a parent's progress ring, layout units at glyph scale. */
+const PARENT_R = 8;
+/** Circumference of a parent's progress ring. */
+const PARENT_C = 2 * Math.PI * PARENT_R;
 /** How long a click-to-focus animation runs, ms. */
 const FOCUS_MS = 450;
 /** Zoom levels are bucketed so labels re-render only when the zoom moves a step. */
@@ -39,6 +71,19 @@ export interface GraphProps {
   fitKey: number;
   onSelect: (id: number) => void;
   onToggle: (id: number) => void;
+  /**
+   * Right-click, the menu key or a long-press on a node, at a point in viewport pixels.
+   * `via` says how, so touch can get a bottom sheet and a mouse a menu at the pointer.
+   */
+  onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
+  /** Colour slot (1…6) of an area; null falls back to the area's place among the root's areas. */
+  areaSlotOf?: (id: number) => number | null;
+  /** A new `seq` glides the view to `id`, as a click on it does. */
+  focusRequest?: { id: number; seq: number } | null;
+  /** Fades everything outside this node's subtree. */
+  dimOutside?: number | null;
+  /** Phone: leaves' labels stay hidden until zoomed in. */
+  compact?: boolean;
   /** Nodes to glow, with the branch down to them (replay: what recent steps changed). */
   highlight?: readonly Glow[];
   /** Refit when the tree grows or shrinks a lot, until the user pans or zooms (replay). */
@@ -47,56 +92,23 @@ export interface GraphProps {
   softGlow?: boolean;
   /** Screen pixels at the top covered by something floating (the replay bar). */
   topInset?: number;
-  /** Centre the view on `id` once it is laid out; a new `key` asks again (search). */
-  focusOn?: { id: number; key: number } | null;
-  /**
-   * Right-click, the menu key or a long-press on a node, at a point in viewport pixels.
-   * `via` says how, so touch can get a bottom sheet and a mouse a menu at the pointer.
-   */
-  onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
 }
 
-/**
- * The middle of the part of the tree you can see: a sheet marked `data-covers-graph` (the
- * details panel on a phone) hides the bottom of it, so a focused node lands above that.
- */
-function visibleCentre(svg: SVGSVGElement | null): { x: number; y: number } {
-  const w = svg?.clientWidth || 800;
-  const h = svg?.clientHeight || 600;
-  if (!svg) return { x: w / 2, y: h / 2 };
-  // Measure the container: the SVG itself is moved by CSS while a view animates.
-  const box = (svg.parentElement ?? svg).getBoundingClientRect();
-  let bottom = box.bottom;
-  for (const el of document.querySelectorAll("[data-covers-graph]")) {
-    const r = el.getBoundingClientRect();
-    // Only something spanning the width from below counts (not a side panel).
-    if (r.width >= box.width * 0.9 && r.top > box.top && r.top < bottom) bottom = r.top;
-  }
-  return { x: w / 2, y: Math.max(h * 0.3, bottom - box.top) / 2 };
-}
-
-/** Radius, in screen pixels, of a node's tap target (a 44px circle). */
-const HIT_PX = 22;
-
-/** How a node's actions were asked for. */
+/** How a node's actions were asked for: a mouse, a finger, or the keyboard. */
 export type MenuVia = "pointer" | "touch" | "key";
 
 /** How long a finger rests on a node before its actions open. */
 export const LONG_PRESS_MS = 450;
 
+const noAreaSlot = (): number | null => null;
+
 export function Graph(props: GraphProps): ReactElement {
-  const {
-    layout,
-    store,
-    expanded,
-    loading,
-    selected,
-    fitKey,
-    onSelect,
-    onToggle,
-    highlight,
-    onMenu,
-  } = props;
+  const { layout, store, expanded, loading, selected, fitKey, onSelect, onToggle, onMenu } = props;
+  const areaSlotOf = props.areaSlotOf ?? noAreaSlot;
+  const focusRequest = props.focusRequest ?? null;
+  const dimOutside = props.dimOutside ?? null;
+  const compact = props.compact ?? false;
+  const highlight = props.highlight;
   const follow = props.follow ?? false;
   const topInset = props.topInset ?? 0;
   // The gesture effect below reads the latest onMenu without re-binding its listeners.
@@ -193,13 +205,10 @@ export function Graph(props: GraphProps): ReactElement {
 
   /** The user panned or zoomed since the last fit: following stops until the next fit. */
   const userMoved = useRef(false);
-  /** The node last focused, and where the layout had it; kept centred until the view is moved. */
-  const pinned = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const zoomAt = useCallback(
     (factor: number, cx: number, cy: number) => {
       userMoved.current = true;
-      pinned.current = null;
       stopFocus();
       const v = view.current;
       const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
@@ -215,41 +224,115 @@ export function Graph(props: GraphProps): ReactElement {
     if (!svg) return;
     stopFocus();
     const w = svg.clientWidth || 800;
+    // Something floating over the top (the replay bar) shrinks the room to fit into.
     const top = Math.min(topInset, (svg.clientHeight || 600) / 2);
     const h = (svg.clientHeight || 600) - top;
     const b = layout.bounds;
-    // Leave room, in screen pixels, for the outermost labels (their size is fixed on screen).
-    const padX = Math.min(260, w * 0.2);
-    const padY = Math.min(230, h * 0.25);
     const bw = Math.max(1, b.maxX - b.minX);
     const bh = Math.max(1, b.maxY - b.minY);
-    const k = Math.min(
-      MAX_K,
-      Math.max(MIN_K, Math.min((w - 2 * padX) / bw, (h - 2 * padY) / bh, 1.4)),
-    );
-    const cx = (b.minX + b.maxX) / 2;
-    const cy = (b.minY + b.maxY) / 2;
+    // Leave room, in screen pixels, for the outermost labels that show at the zoom (their
+    // size is fixed on screen). More labels show the further in we zoom, so the room needed
+    // grows with the zoom: search for the largest zoom whose labels still fit.
+    const today = store.meta?.today ?? "";
+    // On-screen length of each outward label that shows at zoom k (0 when it does not).
+    const labelPxAt = (k: number) => {
+      const lod = bucket(k);
+      // Labels are drawn for the zoom bucket, so on screen they are k / lod of their size.
+      const grow = (onScreenGrowth(lod) * k) / lod;
+      return (id: number) => {
+        const p = layout.byId.get(id);
+        const n = store.nodes.get(id);
+        if (!p) return 0;
+        const m = labelMode(p, lod);
+        if (!m.show || !m.outward || leafLabelHidden(n, lod, compact)) return 0;
+        return outwardLabelPx(n, isAreaPill(n, p), today, grow, outwardMaxChars(lod));
+      };
+    };
+    const fitsAt = (k: number) => {
+      const { padX, padY } = fitPadding(layout, labelPxAt(k), w, h);
+      return k <= Math.min((w - 2 * padX) / bw, (h - 2 * padY) / bh);
+    };
+    let lo = MIN_K;
+    let hi = Math.min(MAX_K, 1.4);
+    if (fitsAt(hi)) lo = hi;
+    for (let i = 0; i < 30 && hi / lo > 1.001; i++) {
+      const mid = Math.sqrt(lo * hi);
+      if (fitsAt(mid)) lo = mid;
+      else hi = mid;
+    }
+    // If no label on the outermost ring can show inside the viewport at any zoom, fit the
+    // rings with modest room instead and let the outermost labels run past the edge: zoom out
+    // from there while the labels still show, as far as their ink needs to fit (or as little
+    // as runs past the edge); or zoom in further, if need be, until the first of them shows.
+    const outer = layout.radii.length - 1;
+    const labelledAt = (k: number) => {
+      const z = bucket(k);
+      return layout.nodes.some((p) => {
+        const m = labelMode(p, z);
+        return (
+          p.depth === outer &&
+          m.show &&
+          m.outward &&
+          !leafLabelHidden(store.nodes.get(p.id), z, compact)
+        );
+      });
+    };
+    let k = lo;
+    let cx = (b.minX + b.maxX) / 2;
+    let cy = (b.minY + b.maxY) / 2;
+    if (!labelledAt(lo)) {
+      const modest = Math.min(
+        MAX_K,
+        Math.max(
+          MIN_K,
+          Math.min(
+            (w - 2 * Math.min(260, w * 0.2)) / bw,
+            (h - 2 * Math.min(230, h * 0.25)) / bh,
+            1.4,
+          ),
+        ),
+      );
+      k = modest;
+      let top = Math.min(MAX_K, 1.4);
+      if (labelledAt(modest) && lo < modest) {
+        k = overflowZoom(lo, modest, labelledAt, (z) =>
+          inkFits(labelledBounds(layout, z, labelPxAt(z)), z, w, h),
+        );
+      } else if (!labelledAt(modest) && modest < top && labelledAt(top)) {
+        let bottom = modest;
+        for (let i = 0; i < 30 && top / bottom > 1.001; i++) {
+          const mid = Math.sqrt(bottom * top);
+          if (labelledAt(mid)) top = mid;
+          else bottom = mid;
+        }
+        k = top;
+      }
+      // Labels may run past the edge here: centre on the nodes and their labels together,
+      // so any overflow is split between the two sides.
+      const ink = labelledBounds(layout, k, labelPxAt(k));
+      cx = (ink.minX + ink.maxX) / 2;
+      cy = (ink.minY + ink.maxY) / 2;
+    }
     // Fitting also turns the tree back north-up.
     view.current = { k, r: 0, x: w / 2 - cx * k, y: top + h / 2 - cy * k };
     userMoved.current = false;
-    pinned.current = null;
     apply(true);
-  }, [layout, apply, topInset, stopFocus]);
+  }, [layout, store, compact, topInset, apply, stopFocus]);
 
   // Click-to-focus: turn the tree so the node's label reads horizontally, glide the node
   // to the centre and zoom in. Frames use the composited fast path; the end commits.
-  const focusNode = useCallback(
+  const focusOn = useCallback(
     (id: number) => {
       const p = layout.byId.get(id);
       const svg = svgRef.current;
       if (!p || !svg) return;
       cancelAnimationFrame(focusFrame.current);
       userMoved.current = true;
-      pinned.current = { id, x: p.x, y: p.y };
       const from = view.current;
       // The target is worked out each frame from the graph's current size: selecting the
       // node opens the detail panel, which narrows the graph after this click.
-      const target = () => focusTarget(from, p, visibleCentre(svg));
+      const target = () =>
+        focusTarget(from, p, { x: (svg.clientWidth || 800) / 2, y: (svg.clientHeight || 600) / 2 });
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const t0 = performance.now();
       const step = (now: number) => {
@@ -278,26 +361,15 @@ export function Graph(props: GraphProps): ReactElement {
     }
   }, [fitKey, layout, fit]);
 
-  // Centring on a node found by search, once it is drawn (its branch may still be loading).
-  const focused = useRef(-1);
-  const focusOn = props.focusOn ?? null;
-  useLayoutEffect(() => {
-    if (!focusOn || focused.current === focusOn.key) return;
-    const p = layout.byId.get(focusOn.id);
-    const svg = svgRef.current;
-    if (!p || !svg) return;
-    focused.current = focusOn.key;
-    focusNode(focusOn.id);
-  }, [focusOn, layout, focusNode]);
-
-  // Expanding or collapsing moves nodes: bring the focused one back to the centre.
-  useLayoutEffect(() => {
-    const pin = pinned.current;
-    if (!pin) return;
-    const p = layout.byId.get(pin.id);
-    if (!p) pinned.current = null;
-    else if (p.x !== pin.x || p.y !== pin.y) focusNode(pin.id);
-  }, [layout, focusNode]);
+  // A focus request glides to its node once the node is in the layout (a jump may still be
+  // loading the branches that lead to it). Each `seq` is followed once.
+  const focusedSeq = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest || focusedSeq.current === focusRequest.seq) return;
+    if (!layout.byId.has(focusRequest.id)) return;
+    focusedSeq.current = focusRequest.seq;
+    focusOn(focusRequest.id);
+  }, [focusRequest, layout, focusOn]);
 
   // Following a growing tree: refit once it is a good deal larger than at the last fit.
   const fittedSize = useRef({ key: -1, size: 0 });
@@ -316,6 +388,11 @@ export function Graph(props: GraphProps): ReactElement {
       fit();
     }
   }, [layout, follow, fitKey, fit]);
+
+  // Area colours, keyed by content so a new `areaSlotOf` each render does not redraw the nodes.
+  const slotKey = areaSlotKey(layout, store, areaSlotOf);
+  const areaSlots = useMemo(() => parseAreaSlotKey(slotKey), [slotKey]);
+  const dim = useMemo(() => subtreeOf(layout, dimOutside), [layout, dimOutside]);
 
   // Wheel and pinch zoom, drag to pan. Listeners are native so wheel can preventDefault.
   useEffect(() => {
@@ -376,7 +453,6 @@ export function Graph(props: GraphProps): ReactElement {
         cancelPress();
         dragged.current = true;
         userMoved.current = true;
-        pinned.current = null;
         stopFocus();
         try {
           svg.setPointerCapture(e.pointerId);
@@ -443,7 +519,7 @@ export function Graph(props: GraphProps): ReactElement {
       onToggle(id);
     } else {
       onSelect(id);
-      focusNode(id);
+      focusOn(id);
     }
   };
   const onDoubleClick = (e: MouseEvent) => {
@@ -473,7 +549,10 @@ export function Graph(props: GraphProps): ReactElement {
     }
   };
 
-  const centre = () => visibleCentre(svgRef.current);
+  const centre = () => {
+    const svg = svgRef.current;
+    return { x: (svg?.clientWidth ?? 800) / 2, y: (svg?.clientHeight ?? 600) / 2 };
+  };
 
   const sel = selected !== null ? layout.byId.get(selected) : undefined;
   const selPath = useMemo(() => {
@@ -502,8 +581,7 @@ export function Graph(props: GraphProps): ReactElement {
         onKeyDown={onKeyDown}
       >
         <g ref={viewportRef}>
-          <Rings radii={layout.radii} />
-          <Edges layout={layout} />
+          <Edges layout={layout} dim={dim} />
           {highlight && highlight.length > 0 && (
             <Glows
               layout={layout}
@@ -521,15 +599,11 @@ export function Graph(props: GraphProps): ReactElement {
             loading={loading}
             k={lod}
             turn={rot}
+            areaSlots={areaSlots}
+            dim={dim}
+            compact={compact}
           />
-          {sel && (
-            <circle
-              className="selected-ring"
-              cx={sel.x}
-              cy={sel.y}
-              r={nodeRadius(store.nodes.get(sel.id), sel) + 7}
-            />
-          )}
+          {sel && <SelectedRing p={sel} store={store} expanded={expanded} k={lod} turn={rot} />}
         </g>
       </svg>
       <div className="zoom-buttons" role="group" aria-label="Zoom">
@@ -563,11 +637,7 @@ export function Graph(props: GraphProps): ReactElement {
   );
 }
 
-/**
- * An edge: a straight spoke from the root; deeper, out along the parent's angle to
- * halfway between the rings, around that circle to the child's angle, then out to the
- * child. Edges then stay between their two rings and never cut across the centre.
- */
+/** Glow colour per change, from the theme's status tokens. */
 const GLOW_COLOURS: Record<string, string> = {
   added: "var(--next)",
   done: "var(--done)",
@@ -580,6 +650,14 @@ const GLOW_COLOURS: Record<string, string> = {
   /** Not a replay change: the node a search jumped to. */
   found: "var(--accent)",
 };
+
+/** On-screen radius of a node's glyph at zoom bucket `k`, layout units. */
+function glyphRadius(p: NodePos, store: Store, k: number): number {
+  const n = store.nodes.get(p.id);
+  if (n && isAreaPill(n, p)) return (FONT * onScreenGrowth(k)) / k;
+  const r = n ? glyphBase(n, p, store) : nodeRadius(p, false);
+  return r * glyphScale(k, p.room, r);
+}
 
 /**
  * Replay glows: each changed node gets a soft halo, and the branch from the root down to
@@ -649,7 +727,7 @@ function Glows({
             cur = up;
           }
           const colour = GLOW_COLOURS[g.change] ?? "var(--focus)";
-          const nr = nodeRadius(store.nodes.get(g.id), p);
+          const nr = glyphRadius(p, store, k);
           const r = Math.max(nr + 18, minHalo);
           return (
             <g key={`${String(g.step)}-${String(g.id)}`} className="glow" style={{ color: colour }}>
@@ -678,6 +756,11 @@ function Glows({
   );
 }
 
+/**
+ * An edge: a straight spoke from the root; deeper, out along the parent's angle to
+ * halfway between the rings, around that circle to the child's angle, then out to the
+ * child. Edges then stay between their two rings and never cut across the centre.
+ */
 export function edgePath(p: NodePos, c: NodePos): string {
   const f = (v: number) => v.toFixed(1);
   if (p.depth === 0) return `M${f(p.x)} ${f(p.y)}L${f(c.x)} ${f(c.y)}`;
@@ -695,35 +778,225 @@ export function edgePath(p: NodePos, c: NodePos): string {
   return `M${f(p.x)} ${f(p.y)}L${f(ax)} ${f(ay)}A${f(rm)} ${f(rm)} 0 ${large} ${sweep} ${f(bx)} ${f(by)}L${f(c.x)} ${f(c.y)}`;
 }
 
-function nodeRadius(n: ViewNode | undefined, p: NodePos): number {
-  if (p.depth === 0) return 14;
-  if (n?.kind === "area") return 9;
-  return 6;
+/**
+ * On-screen length, px, of a leaf's outward label at the outermost ring with its gap from
+ * the node, as drawn at fit (a collapsed node shows its hidden count too). An area drawn as
+ * a pill has no outward label: the pill, centred on the node, reaches half its width. A
+ * deeper area is drawn like any other node, with an outward label.
+ */
+function outwardLabelPx(
+  n: ViewNode | undefined,
+  pill: boolean,
+  today: string,
+  grow: number,
+  maxChars: number,
+): number {
+  if (!n) return 0;
+  const hasKids = n.child_count > 0;
+  if (pill) {
+    const chars = areaPillText(n, hasKids ? n.descendant_count : 0).length;
+    return pillWidth(chars, FONT * grow) / 2;
+  }
+  let chars = clip(n.title, maxChars).length;
+  for (const m of markers(n, today)) chars += 1 + m.glyph.length;
+  if (hasKids) chars += ` +${n.descendant_count}`.length;
+  const r = (hasKids ? PARENT_R : LEAF_R) * (isEpic(n) ? EPIC_SCALE : 1);
+  return (hasKids ? r + 20 : r + 6) + labelWidth(chars, FONT * grow);
 }
 
-const Rings = memo(function Rings({ radii }: { radii: number[] }) {
-  return (
-    <g className="rings" aria-hidden="true">
-      {radii.slice(1).map((r, i) => (
-        <circle key={i} r={r} />
-      ))}
-    </g>
-  );
-});
+/**
+ * Longest outward label at zoom bucket `k`, characters. Zoomed out (where a fit lands) the
+ * labels are short so the fit can show them inside the view; from 1x they run longer.
+ */
+function outwardMaxChars(k: number): number {
+  return k < 1 ? 18 : 36;
+}
 
-const Edges = memo(function Edges({ layout }: { layout: Layout }) {
-  // One path for every edge: a few thousand segments cost one DOM node.
-  const d = useMemo(() => {
-    const parts: string[] = [];
+/** Radius of the root's dot, layout units at glyph scale. */
+const ROOT_R = 6;
+/** Radius of a leaf's dot, layout units at glyph scale. */
+const LEAF_R = 4.5;
+
+/** Whether a node is drawn as a parent (progress ring): it has drawn or known children. */
+function isParent(n: ViewNode, p: NodePos, store: Store): boolean {
+  return n.child_count > 0 || p.childCount > 0 || knownChildren(store, n.id).length > 0;
+}
+
+/** An area drawn as a pill: a depth-1 node of kind area. */
+function isAreaPill(n: ViewNode | undefined, p: NodePos): boolean {
+  return p.depth === 1 && n?.kind === "area";
+}
+
+function nodeRadius(p: NodePos, parent: boolean): number {
+  if (p.depth === 0) return ROOT_R;
+  return parent ? PARENT_R : LEAF_R;
+}
+
+/** Whether a node is drawn as an epic hexagon: an epic task that is not the root. */
+function isEpicGlyph(n: ViewNode, p: NodePos): boolean {
+  return isEpic(n) && p.depth > 0;
+}
+
+/** Radius of a node's glyph, layout units at glyph scale: an epic is drawn larger. */
+function glyphBase(n: ViewNode, p: NodePos, store: Store): number {
+  return nodeRadius(p, isParent(n, p, store)) * (isEpicGlyph(n, p) ? EPIC_SCALE : 1);
+}
+
+/**
+ * Share of a parent's children that are done, by the same rule as the details panel, the
+ * Backlog and Kanban (`branchProgress`); 0 when unknown.
+ */
+function progressOf(n: ViewNode, store: Store): number {
+  const kids: ViewNode[] = [];
+  for (const id of knownChildren(store, n.id)) {
+    const kid = store.nodes.get(id);
+    if (kid) kids.push(kid);
+  }
+  const p = branchProgress(n, kids);
+  return p && p.total > 0 ? Math.min(1, p.done / p.total) : 0;
+}
+
+/** Progress of every drawn node with children, by id. */
+function progressMap(layout: Layout, store: Store): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  for (const p of layout.nodes) {
+    const n = store.nodes.get(p.id);
+    if (n) out.set(p.id, progressOf(n, store));
+  }
+  return out;
+}
+
+/** Text inside an area's pill: its title, and the count hidden beneath when collapsed. */
+function areaPillText(n: ViewNode, hidden: number): string {
+  return clip(n.title, 22) + (hidden > 0 ? ` +${hidden}` : "");
+}
+
+/** Width of a pill holding `chars` characters at font size `font` (same units). */
+function pillWidth(chars: number, font: number): number {
+  return labelWidth(chars, font * PILL_BOLD) + font * PILL_PAD;
+}
+
+/** Half width and half height of an area's pill, layout units, at label font size `font`. */
+function pillHalf(text: string, font: number): { hw: number; hh: number } {
+  return { hw: pillWidth(text.length, font) / 2, hh: font };
+}
+
+/** Area nodes whose collapse hides children, with the count shown in the pill. */
+function hiddenBeneath(n: ViewNode, p: NodePos, expanded: ReadonlySet<number>): number {
+  const isOpen = expanded.has(n.id) && p.childCount > 0;
+  return n.child_count > 0 && !isOpen ? n.descendant_count : 0;
+}
+
+/**
+ * Colour slots of the drawn areas as a string key ("id:slot,…"): `areaSlotOf` where it
+ * knows the area, else the area's place among the root's areas, cycling through the colours.
+ */
+function areaSlotKey(
+  layout: Layout,
+  store: Store,
+  areaSlotOf: (id: number) => number | null,
+): string {
+  const parts: string[] = [];
+  let index = 0;
+  for (const p of layout.nodes) {
+    if (!isAreaPill(store.nodes.get(p.id), p)) continue;
+    const slot = areaSlotOf(p.id) ?? (index % AREA_COLOURS) + 1;
+    index++;
+    parts.push(`${p.id}:${slot}`);
+  }
+  return parts.join(",");
+}
+
+function parseAreaSlotKey(key: string): ReadonlyMap<number, number> {
+  const slots = new Map<number, number>();
+  if (!key) return slots;
+  for (const part of key.split(",")) {
+    const [id, slot] = part.split(":").map(Number);
+    if (id !== undefined && slot !== undefined) slots.set(id, slot);
+  }
+  return slots;
+}
+
+/** Ids of `rootId` and everything drawn beneath it; null when there is nothing to dim. */
+function subtreeOf(layout: Layout, rootId: number | null): ReadonlySet<number> | null {
+  if (rootId === null || !layout.byId.has(rootId)) return null;
+  const kids = new Map<number, number[]>();
+  for (const p of layout.nodes) {
+    if (p.parent === null) continue;
+    const list = kids.get(p.parent);
+    if (list) list.push(p.id);
+    else kids.set(p.parent, [p.id]);
+  }
+  const inside = new Set<number>();
+  const stack = [rootId];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    inside.add(id);
+    stack.push(...(kids.get(id) ?? []));
+  }
+  return inside;
+}
+
+/** Whether a leaf's outward label waits for a closer zoom (compact trees, phones). */
+function leafLabelHidden(n: ViewNode | undefined, k: number, compact: boolean): boolean {
+  return compact && k < COMPACT_LABEL_K && n !== undefined && n.child_count === 0;
+}
+
+interface SelectedRingProps {
+  p: NodePos;
+  store: Store;
+  expanded: ReadonlySet<number>;
+  k: number;
+  turn: number;
+}
+
+/** The ring around the selected node: a rounded box around an area's pill. */
+function SelectedRing({ p, store, expanded, k, turn }: SelectedRingProps): ReactElement | null {
+  const n = store.nodes.get(p.id);
+  if (!n) return null;
+  if (isAreaPill(n, p)) {
+    const font = (FONT * onScreenGrowth(k)) / k;
+    const { hw, hh } = pillHalf(areaPillText(n, hiddenBeneath(n, p, expanded)), font);
+    const pad = font * 0.4;
+    return (
+      <rect
+        className="selected-ring"
+        transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${(-turn).toFixed(2)})`}
+        x={-hw - pad}
+        y={-hh - pad}
+        width={2 * (hw + pad)}
+        height={2 * (hh + pad)}
+        rx={hh + pad}
+      />
+    );
+  }
+  return <circle className="selected-ring" cx={p.x} cy={p.y} r={glyphBase(n, p, store) + 7} />;
+}
+
+interface EdgesProps {
+  layout: Layout;
+  /** The subtree that stays bright; edges into anything else fade. */
+  dim: ReadonlySet<number> | null;
+}
+
+const Edges = memo(function Edges({ layout, dim }: EdgesProps) {
+  // Two paths for every edge (bright and faded): a few thousand segments cost two DOM nodes.
+  const { bright, faded } = useMemo(() => {
+    const on: string[] = [];
+    const off: string[] = [];
     for (const n of layout.nodes) {
       if (n.parent === null) continue;
       const p = layout.byId.get(n.parent);
       if (!p) continue;
-      parts.push(edgePath(p, n));
+      (dim && !dim.has(n.id) ? off : on).push(edgePath(p, n));
     }
-    return parts.join("");
-  }, [layout]);
-  return <path className="edges" d={d} aria-hidden="true" />;
+    return { bright: on.join(""), faded: off.join("") };
+  }, [layout, dim]);
+  return (
+    <>
+      <path className="edges" d={bright} aria-hidden="true" />
+      {faded && <path className="edges dim" d={faded} aria-hidden="true" />}
+    </>
+  );
 });
 
 interface NodesProps {
@@ -735,47 +1008,216 @@ interface NodesProps {
   k: number;
   /** The tree's rotation, degrees: labels are turned to stay readable under it. */
   turn: number;
+  /** Colour slot of each drawn area. */
+  areaSlots: ReadonlyMap<number, number>;
+  /** The subtree that stays bright; every other node fades. */
+  dim: ReadonlySet<number> | null;
+  /** Phone: leaves' labels wait for a closer zoom. */
+  compact: boolean;
 }
 
-/** An epic's glyph is a hexagon, clearly larger than a task's circle. */
-const EPIC_SCALE = 1.7;
-function hexagon(r: number): string {
-  const points = [0, 1, 2, 3, 4, 5].map((i) => {
-    const a = (i * Math.PI) / 3;
-    return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-  });
-  return `M${points.join("L")}Z`;
+/** Characters in a label with its marker glyphs, for estimating its width. */
+function labelChars(label: string, ms: readonly { glyph: string }[]): number {
+  let chars = label.length;
+  for (const m of ms) chars += 1 + m.glyph.length;
+  return chars;
 }
 
-const Nodes = memo(function Nodes({ layout, store, expanded, loading, k, turn }: NodesProps) {
+/** Whether a node shows a label at zoom bucket `k`, and whether it runs outward. */
+function labelMode(p: NodePos, k: number): { show: boolean; outward: boolean } {
+  // A label shows when its wedge is tall enough on screen for one line of text.
+  // The hub's and the areas' (depth 1) labels always show.
+  const show = p.depth <= 1 || p.room * k >= FONT * onScreenGrowth(k) + 2;
+  // An open inner node gets a short level label under it; a leaf or a collapsed node
+  // a long one running outward (nothing else is drawn in its wedge beyond it).
+  const outward = p.depth > 0 && p.childCount === 0;
+  return { show, outward };
+}
+
+/** Offset of an inner label's baseline below its node, layout units. */
+function innerLabelY(p: NodePos, r: number, z: number, font: number): number {
+  return r * z + font * (p.depth === 0 ? 1.4 : 1.25);
+}
+
+/**
+ * Which inner labels show at zoom bucket `k` and turn `turn` without colliding with each
+ * other or with a node glyph. Boxes are in layout units, in the turned frame where inner
+ * labels read horizontally. An area's pill is a glyph: it holds the area's label.
+ */
+function placeInner(
+  layout: Layout,
+  store: Store,
+  expanded: ReadonlySet<number>,
+  k: number,
+  turn: number,
+): Set<number> {
+  const today = store.meta?.today ?? "";
+  const font = (FONT * onScreenGrowth(k)) / k;
+  const items: LabelBox[] = [];
+  for (const p of layout.nodes) {
+    const n = store.nodes.get(p.id);
+    if (!n) continue;
+    const at = screenOf({ x: 0, y: 0, k: 1, r: turn }, p);
+    if (isAreaPill(n, p)) {
+      const { hw, hh } = pillHalf(areaPillText(n, hiddenBeneath(n, p, expanded)), font);
+      items.push({ id: p.id, x: at.x - hw, y: at.y - hh, width: 2 * hw, height: 2 * hh, rank: -1 });
+      continue;
+    }
+    const r = glyphBase(n, p, store);
+    const z = glyphScale(k, p.room, r);
+    const half = r * z;
+    items.push({
+      id: p.id,
+      x: at.x - half,
+      y: at.y - half,
+      width: 2 * half,
+      height: 2 * half,
+      rank: -1,
+    });
+    const { show, outward } = labelMode(p, k);
+    if (!show || outward) continue;
+    const label = clip(n.title, p.depth === 0 ? 40 : 22);
+    const width = labelWidth(labelChars(label, markers(n, today)), font) + font * 0.3;
+    const baseline = at.y + innerLabelY(p, r, z, font);
+    items.push({
+      id: p.id,
+      x: at.x - width / 2,
+      y: baseline - font,
+      width,
+      height: font * 1.25,
+      rank: innerLabelRank(p.depth, n.descendant_count),
+      // The hub's and depth-1 labels always show.
+      fixed: p.depth <= 1,
+    });
+  }
+  return placeInnerLabels(items);
+}
+
+/** Point `d` layout units out along a spoke at `deg` degrees (0 = right). */
+function along(deg: number, d: number): string {
+  const a = (deg * Math.PI) / 180;
+  return `translate(${(Math.cos(a) * d).toFixed(1)} ${(Math.sin(a) * d).toFixed(1)})`;
+}
+
+/** The +/− badge that expands or collapses a node. */
+function Toggle({ at, open, scale }: { at: string; open: boolean; scale?: number }): ReactElement {
+  return (
+    <g
+      data-toggle="1"
+      className="toggle"
+      aria-hidden="true"
+      transform={scale === undefined ? at : `${at} scale(${scale.toFixed(3)})`}
+    >
+      <circle r={6} className="toggle-bg" />
+      <path className="toggle-glyph" d={open ? "M-3 0H3" : "M-3 0H3M0 -3V3"} />
+    </g>
+  );
+}
+
+interface AreaPillProps {
+  text: string;
+  slot: number;
+  font: number;
+  turn: number;
+  /** The spoke's direction, degrees (0 = right): the toggle sits beyond the pill along it. */
+  deg: number;
+  prio: number | null;
+  ownPrio: boolean;
+  collapsed: boolean;
+  busy: boolean;
+  alert: boolean;
+  /** Whether the area has children (shows the +/− badge), and whether it is open. */
+  toggle: { open: boolean } | null;
+}
+
+/**
+ * An area: a pill in its area colour with the label inside, reading horizontally whatever
+ * the turn. Its rings follow the pill's outline. Sizes follow the label font.
+ */
+function AreaPill(props: AreaPillProps): ReactElement {
+  const { text, slot, font, turn, deg, prio, ownPrio, collapsed, busy, alert, toggle } = props;
+  const { hw, hh } = pillHalf(text, font);
+  // Glyph sizes are drawn for a FONT-sized label.
+  const s = font / FONT;
+  const outline = (cls: string, grow: number) => (
+    <rect
+      className={cls}
+      x={-hw - grow}
+      y={-hh - grow}
+      width={2 * (hw + grow)}
+      height={2 * (hh + grow)}
+      rx={hh + grow}
+    />
+  );
+  // The toggle sits where the spoke leaves the pill, plus its own radius and a gap.
+  const a = ((deg + turn) * Math.PI) / 180;
+  const exit = Math.min(
+    Math.abs(Math.cos(a)) > 1e-6 ? hw / Math.abs(Math.cos(a)) : Infinity,
+    Math.abs(Math.sin(a)) > 1e-6 ? hh / Math.abs(Math.sin(a)) : Infinity,
+  );
+  return (
+    <>
+      <g transform={turn ? `rotate(${(-turn).toFixed(2)})` : undefined}>
+        {prio !== null && outline(`prio p${prio} ${ownPrio ? "own" : "inherited"}`, 3.5 * s)}
+        {collapsed && outline("collapsed-halo", (prio ? 7 : 4) * s)}
+        {busy && outline("busy pill-busy", 9 * s)}
+        <rect
+          className="shape area-pill"
+          x={-hw}
+          y={-hh}
+          width={2 * hw}
+          height={2 * hh}
+          rx={hh}
+          style={{ fill: `var(--area-${slot})` }}
+        />
+        <text className="area-label" dy="0.35em" fontSize={font}>
+          {text}
+        </text>
+        {alert && <circle className="alert-dot" cx={hw - hh * 0.4} cy={-hh * 0.8} r={3.2 * s} />}
+      </g>
+      {toggle && <Toggle at={along(deg, exit + 8 * s)} open={toggle.open} scale={s} />}
+    </>
+  );
+}
+
+const Nodes = memo(function Nodes(props: NodesProps) {
+  const { layout, store, expanded, loading, k, turn, areaSlots, dim, compact } = props;
   const today = store.meta?.today ?? "";
   // Labels keep the same size on screen when zoomed out and grow gently with glyphs past 1x.
   const grow = onScreenGrowth(k);
   const font = (FONT * grow) / k;
+  // Runs only when the layout, store, zoom bucket or turn changes, never per frame.
+  const placed = useMemo(
+    () => placeInner(layout, store, expanded, k, turn),
+    [layout, store, expanded, k, turn],
+  );
+  // Progress depends on the store only, so a zoom or turn does not recount it.
+  const progressById = useMemo(() => progressMap(layout, store), [layout, store]);
   return (
     <g className="nodes">
       {layout.nodes.map((p) => {
         const n = store.nodes.get(p.id);
         if (!n) return null;
-        // An epic is drawn larger, and its rings, toggle and label make room for it.
-        const epic = isEpic(n) && p.depth > 0;
-        const r = nodeRadius(n, p) * (epic ? EPIC_SCALE : 1);
+        const parent = isParent(n, p, store);
+        const epic = isEpicGlyph(n, p);
+        const r = glyphBase(n, p, store);
         const hasKids = n.child_count > 0;
         const isOpen = expanded.has(n.id) && p.childCount > 0;
         const collapsed = hasKids && !isOpen;
         const busy = loading.has(n.id);
         const ms = markers(n, today);
-        // A label shows when its wedge is tall enough on screen for one line of text.
-        const showLabel = p.depth === 0 || p.room * k >= FONT * grow + 2;
-        // An open inner node gets a short level label under it; a leaf or a collapsed node
-        // a long one running outward (nothing else is drawn in its wedge beyond it).
-        const outward = p.depth > 0 && p.childCount === 0;
-        const maxChars = p.depth === 0 ? 40 : outward ? 36 : 22;
+        const area = isAreaPill(n, p);
+        const { show, outward } = labelMode(p, k);
+        // Inner labels also give way to a higher-ranked label or a glyph they would cover.
+        // An area's label is in its pill; a compact tree keeps leaves unlabelled until close.
+        const showLabel =
+          !area && show && !leafLabelHidden(n, k, compact) && (outward || placed.has(n.id));
+        const maxChars = p.depth === 0 ? 40 : outward ? outwardMaxChars(k) : 22;
         const missing = missingChildren(store, n.id);
         const hidden = collapsed ? n.descendant_count : 0;
         const label = clip(n.title, maxChars);
         const describe = [
-          isEpic(n) ? "epic" : n.kind,
+          epic ? "epic" : n.kind,
           STATUS_LABEL[n.status],
           n.effective_priority ? `priority ${n.effective_priority}` : "",
           ...ms.map((m) => m.title),
@@ -784,7 +1226,6 @@ const Nodes = memo(function Nodes({ layout, store, expanded, loading, k, turn }:
           .filter(Boolean)
           .join(", ");
         const prio = n.effective_priority;
-        const squareTurn = `rotate(${((p.angle * 180) / Math.PI).toFixed(2)})`;
         const ownPrio = n.priority !== null;
         const deg = (p.angle * 180) / Math.PI - 90;
         const flip = labelFlip(p.angle, turn);
@@ -794,15 +1235,18 @@ const Nodes = memo(function Nodes({ layout, store, expanded, loading, k, turn }:
         // in step with the labels.
         const z = glyphScale(k, p.room, r);
         const offset = (hasKids ? r + 20 : r + 6) * z;
+        const progress = parent && !area && p.depth > 0 ? (progressById.get(n.id) ?? 0) : 0;
         const cls = [
           "node",
           `s-${n.status}`,
           `k-${n.kind}`,
-          isEpic(n) ? "epic" : "",
           p.depth === 0 ? "root" : "",
+          epic ? "epic" : "",
+          parent ? "parent" : "leaf",
           n.deferred ? "deferred" : "",
           collapsed ? "collapsed" : "",
           n.is_next ? "is-next" : "",
+          dim && !dim.has(n.id) ? "dim" : "",
         ]
           .filter(Boolean)
           .join(" ");
@@ -818,62 +1262,63 @@ const Nodes = memo(function Nodes({ layout, store, expanded, loading, k, turn }:
             aria-expanded={hasKids ? isOpen : undefined}
           >
             <title>{`${spokeId(n.id)}  ${n.title}\n${describe}`}</title>
-            {/* A finger-sized target: 44px across on screen, never wider than half the
-                node's wedge so neighbours keep their own. */}
-            <circle
-              className="hit"
-              r={Math.max(r * z, Math.min(HIT_PX / k, p.room / 2))}
-              aria-hidden="true"
-            />
-            <g transform={Math.abs(z - 1) < 1e-3 ? undefined : `scale(${z.toFixed(3)})`}>
-              {prio !== null && p.depth > 0 && (
-                <circle className={`prio p${prio} ${ownPrio ? "own" : "inherited"}`} r={r + 3.5} />
-              )}
-              {collapsed && <circle className="collapsed-halo" r={r + (prio ? 7 : 4)} />}
-              {busy && <circle className="busy" r={r + 9} />}
-              {epic ? (
-                <path className="shape" d={hexagon(r)} transform={squareTurn} />
-              ) : n.kind === "area" && p.depth > 0 ? (
-                <rect
-                  className="shape"
-                  x={-r}
-                  y={-r}
-                  width={r * 2}
-                  height={r * 2}
-                  rx={3}
-                  transform={squareTurn}
-                />
-              ) : (
-                <circle className="shape" r={r} />
-              )}
-              {isAlert(n, today) && (
-                <circle
-                  className="alert-dot"
-                  cx={r * 0.8}
-                  cy={-r * 0.8}
-                  r={3.2}
-                  transform={n.kind === "area" && p.depth > 0 ? squareTurn : undefined}
-                />
-              )}
-              {hasKids && p.depth > 0 && (
-                <g
-                  data-toggle="1"
-                  className="toggle"
-                  aria-hidden="true"
-                  transform={`translate(${(Math.cos((deg * Math.PI) / 180) * (r + 10)).toFixed(1)} ${(Math.sin((deg * Math.PI) / 180) * (r + 10)).toFixed(1)})`}
-                >
-                  <circle r={12} className="hit" />
-                  <circle r={6} className="toggle-bg" />
-                  <path className="toggle-glyph" d={isOpen ? "M-3 0H3" : "M-3 0H3M0 -3V3"} />
-                </g>
-              )}
-            </g>
+            {area ? (
+              <AreaPill
+                text={areaPillText(n, hidden)}
+                slot={areaSlots.get(n.id) ?? 1}
+                font={font}
+                turn={turn}
+                deg={deg}
+                prio={prio}
+                ownPrio={ownPrio}
+                collapsed={collapsed}
+                busy={busy}
+                alert={isAlert(n, today)}
+                toggle={hasKids ? { open: isOpen } : null}
+              />
+            ) : (
+              <g transform={Math.abs(z - 1) < 1e-3 ? undefined : `scale(${z.toFixed(3)})`}>
+                {prio !== null && p.depth > 0 && (
+                  <circle
+                    className={`prio p${prio} ${ownPrio ? "own" : "inherited"}`}
+                    r={r + 3.5}
+                  />
+                )}
+                {collapsed && <circle className="collapsed-halo" r={r + (prio ? 7 : 4)} />}
+                {busy && <circle className="busy" r={r + 9} />}
+                {epic ? (
+                  <path
+                    className="shape"
+                    d={hexagon(r)}
+                    transform={`rotate(${((p.angle * 180) / Math.PI).toFixed(2)})`}
+                  />
+                ) : p.depth > 0 && parent ? (
+                  <>
+                    <circle className="shape track" r={r} />
+                    {progress > 0 && (
+                      <circle
+                        className="progress-arc"
+                        r={r}
+                        transform={`rotate(${(-90 - turn).toFixed(2)})`}
+                        strokeDasharray={`${(progress * PARENT_C).toFixed(2)} ${PARENT_C.toFixed(2)}`}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <circle className="shape" r={r} />
+                )}
+                {isAlert(n, today) && (
+                  <circle className="alert-dot" cx={r * 0.8} cy={-r * 0.8} r={3.2} />
+                )}
+                {hasKids && p.depth > 0 && <Toggle at={along(deg, r + 10)} open={isOpen} />}
+              </g>
+            )}
             {showLabel &&
               (!outward ? (
                 <text
                   className="label inner-label"
                   transform={turn ? `rotate(${(-turn).toFixed(2)})` : undefined}
-                  y={r * z + font * (p.depth === 0 ? 1.4 : 1.25)}
+                  y={innerLabelY(p, r, z, font)}
                   fontSize={font}
                 >
                   {label}
