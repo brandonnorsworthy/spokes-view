@@ -25,4 +25,4 @@ for f in out/*.png; do magick "$f" -quality 80 -define webp:method=6 "../images/
 docker rm -f spokes-demo spokes-view-demo && docker volume rm spokes-demo-data && docker network rm spokes-demo-net
 ```
 
-The images in this repo were taken with Spokes 0.34.0 and Spokes View 0.17.0 at 1600×1000, dark theme. The Spokes repo carries copies of `tree.webp` and `kanban-status.webp`.
+The images in this repo were taken with Spokes 0.34.0 and Spokes View 0.17.1 (the build with the logo mark) at 1600×1000, dark theme. The Spokes repo carries copies of `tree.webp` and `kanban-status.webp`.
