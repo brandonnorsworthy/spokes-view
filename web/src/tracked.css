@@ -11,7 +11,12 @@
   padding: 0;
   max-width: 44rem;
   display: grid;
+  /* one column the width of the page: an auto column grows to the longest unwrapped title */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-3);
+}
+.tracked-list > li {
+  min-width: 0;
 }
 .tracked-card {
   display: flex;
@@ -33,6 +38,7 @@
   outline-offset: 0;
 }
 .tracked-top {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -84,7 +90,7 @@
   font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.3;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .tracked-go {
   color: var(--muted);
@@ -159,5 +165,13 @@
 @media (max-width: 760px) {
   .tracked-main {
     padding: var(--sp-3);
+  }
+  /* long titles: two lines, then an ellipsis (the full title is in the tooltip and the details) */
+  .tracked-head strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 }

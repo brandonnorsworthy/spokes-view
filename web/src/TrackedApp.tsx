@@ -205,7 +205,7 @@ function TrackedCard({ entry, server }: { entry: TrackedEntry; server: string })
             {path.length > 0 ? " · " : ""}
             <span className="mono">{spokeId(node.id)}</span>
           </small>
-          <strong>{node.title}</strong>
+          <strong title={node.title}>{node.title}</strong>
         </span>
         <span className="tracked-go" aria-hidden="true">
           ›
