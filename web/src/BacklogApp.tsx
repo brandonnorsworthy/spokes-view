@@ -263,7 +263,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
           {crumbs.map((c) => c.title).join(" / ")}
           {crumbs.length > 0 ? " /" : ""}
         </span>
-        <strong>{rootNode?.title ?? spokeId(rootId)}</strong>
+        <strong title={rootNode?.title}>{rootNode?.title ?? spokeId(rootId)}</strong>
         {data && (
           <span className="bl-count mono">
             {filtering
