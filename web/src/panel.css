@@ -55,13 +55,13 @@
 
 /* ---- detail panel ----
    Root: aside.detail-panel (also .panel, which the current pages place in their grid).
-   Docked beside the page, 360px; a bottom sheet at phone width. The modal body reuses
+   Docked beside the page, 360px by default (--panel-w, set by the shell's resize handle); a bottom sheet at phone width. The modal body reuses
    the .details rules below. */
 .detail-panel {
   grid-row: 3;
   grid-column: 2;
   box-sizing: border-box;
-  width: 360px;
+  width: var(--panel-w, 360px);
   max-width: 100%;
   overflow: auto;
   background: var(--bg-2);
