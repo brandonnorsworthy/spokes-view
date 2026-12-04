@@ -46,25 +46,25 @@
 
 /* ---- the logo: a gradient tile around a hub ---- */
 .brand-mark {
-  display: grid;
-  place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-ctl);
-  background: conic-gradient(
-    from 200deg,
-    var(--accent),
-    var(--waiting),
-    var(--next),
-    var(--accent)
-  );
+  width: 34px;
+  height: 34px;
 }
-.brand-mark-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--bg);
+.brand-mark-spoke {
+  stroke: var(--muted);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+.brand-mark-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+.brand-mark-arc {
+  fill: none;
+  stroke: #9ece6a;
+  stroke-width: 4;
+  stroke-linecap: round;
 }
 
 /* ---- sidebar ---- */
@@ -90,11 +90,14 @@
   text-decoration: underline;
 }
 .side-brand .wordmark {
-  font-family: var(--font-mono);
-  font-stretch: 112.5%;
-  font-weight: 600;
-  font-size: var(--fs-md);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+  letter-spacing: -0.02em;
   white-space: nowrap;
+}
+.side-brand .wordmark-accent {
+  color: var(--accent);
+  font-weight: 500;
 }
 .side-section {
   display: flex;

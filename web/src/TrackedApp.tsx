@@ -53,7 +53,7 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   }, [server]);
 
   useEffect(() => {
-    document.title = "Tracked · Spokes view";
+    document.title = "Tracked · Spokes View";
     // First load on the next tick (not inside the effect itself), then every 30 s.
     const first = window.setTimeout(() => void load(), 0);
     const t = window.setInterval(() => {
