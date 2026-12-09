@@ -19,6 +19,11 @@ updates:
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # typescript-eslint does not support TypeScript 7 (the native port) yet;
+      # lift this once it does (see spokes-view PR #2, Spokes SPOKE-97)
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 10
 
   # GitHub Actions (pinned to commit SHAs; Dependabot bumps the SHA and comment)
