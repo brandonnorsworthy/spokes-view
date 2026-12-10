@@ -245,7 +245,8 @@ export function Graph(props: GraphProps): ReactElement {
         if (!p) return 0;
         const m = labelMode(p, lod);
         if (!m.show || !m.outward || leafLabelHidden(n, lod, compact)) return 0;
-        return outwardLabelPx(n, isAreaPill(n, p), today, grow, outwardMaxChars(lod));
+        const px = outwardLabelPx(n, isAreaPill(n, p), today, grow, outwardMaxChars(lod));
+        return isOutlinedLabel(n, p) ? px + FONT * grow * OUTLINE_PAD_X * 2 : px;
       };
     };
     const fitsAt = (k: number) => {
@@ -781,8 +782,7 @@ export function edgePath(p: NodePos, c: NodePos): string {
 /**
  * On-screen length, px, of a leaf's outward label at the outermost ring with its gap from
  * the node, as drawn at fit (a collapsed node shows its hidden count too). An area drawn as
- * a pill has no outward label: the pill, centred on the node, reaches half its width. A
- * deeper area is drawn like any other node, with an outward label.
+ * a pill has no outward label: the pill, centred on the node, reaches half its width.
  */
 function outwardLabelPx(
   n: ViewNode | undefined,
@@ -822,9 +822,74 @@ function isParent(n: ViewNode, p: NodePos, store: Store): boolean {
   return n.child_count > 0 || p.childCount > 0 || knownChildren(store, n.id).length > 0;
 }
 
-/** An area drawn as a pill: a depth-1 node of kind area. */
+/** An area below the hub: it takes an area colour (its own, or its top-level area's). */
+function isArea(n: ViewNode | undefined, p: NodePos): boolean {
+  return p.depth >= 1 && n?.kind === "area";
+}
+
+/** A top-level area (depth 1), drawn as a filled pill in its colour centred on its node. */
 function isAreaPill(n: ViewNode | undefined, p: NodePos): boolean {
   return p.depth === 1 && n?.kind === "area";
+}
+
+/**
+ * A nested area: it keeps its progress ring, and its label (inner or outward) sits in a pill
+ * outlined in its top-level area's colour, with text in that colour. Labels go through the
+ * usual placement, so the crowded outer rings keep them apart.
+ */
+function isOutlinedLabel(n: ViewNode | undefined, p: NodePos): boolean {
+  return isArea(n, p) && p.depth > 1;
+}
+
+/** Padding around an outlined label, as shares of the font size. */
+const OUTLINE_PAD_X = 0.45;
+const OUTLINE_PAD_Y = 0.2;
+
+interface OutlinedProps {
+  transform: string | undefined;
+  /** Colour slot of the top-level area. */
+  slot: number;
+  font: number;
+  /** Changes whenever the label's text does, so the outline is measured again. */
+  measureKey: string;
+  children: ReactElement;
+}
+
+/**
+ * A label in a pill outlined in its area colour. The pill is sized from the drawn text
+ * (getBBox), so it hugs the label whatever the font draws.
+ */
+function Outlined({ transform, slot, font, measureKey, children }: OutlinedProps): ReactElement {
+  const ref = useRef<SVGGElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const text = ref.current?.querySelector("text");
+    if (!text || typeof text.getBBox !== "function") return;
+    const b = text.getBBox();
+    const px = font * OUTLINE_PAD_X;
+    const py = font * OUTLINE_PAD_Y;
+    setBox({ x: b.x - px, y: b.y - py, w: b.width + 2 * px, h: b.height + 2 * py });
+  }, [measureKey, font]);
+  return (
+    <g
+      ref={ref}
+      className="outlined"
+      transform={transform}
+      style={{ ["--outline" as string]: `var(--area-${slot})` }}
+    >
+      {box && (
+        <rect
+          className="label-outline"
+          x={box.x}
+          y={box.y}
+          width={box.w}
+          height={box.h}
+          rx={box.h / 2}
+        />
+      )}
+      {children}
+    </g>
+  );
 }
 
 function nodeRadius(p: NodePos, parent: boolean): number {
@@ -888,20 +953,28 @@ function hiddenBeneath(n: ViewNode, p: NodePos, expanded: ReadonlySet<number>): 
 }
 
 /**
- * Colour slots of the drawn areas as a string key ("id:slot,…"): `areaSlotOf` where it
- * knows the area, else the area's place among the root's areas, cycling through the colours.
+ * Colour slots of the drawn areas as a string key ("id:slot,…"). A top-level area takes
+ * `areaSlotOf` where it knows the area, else its place among the root's areas, cycling
+ * through the colours; a nested area takes the slot of the top-level area it sits under.
  */
 function areaSlotKey(
   layout: Layout,
   store: Store,
   areaSlotOf: (id: number) => number | null,
 ): string {
-  const parts: string[] = [];
+  const top = new Map<number, number>();
   let index = 0;
   for (const p of layout.nodes) {
-    if (!isAreaPill(store.nodes.get(p.id), p)) continue;
-    const slot = areaSlotOf(p.id) ?? (index % AREA_COLOURS) + 1;
+    if (p.depth !== 1 || !isArea(store.nodes.get(p.id), p)) continue;
+    top.set(p.id, areaSlotOf(p.id) ?? (index % AREA_COLOURS) + 1);
     index++;
+  }
+  const parts: string[] = [];
+  for (const p of layout.nodes) {
+    if (!isArea(store.nodes.get(p.id), p)) continue;
+    let at: NodePos | undefined = p;
+    while (at && at.depth > 1 && at.parent !== null) at = layout.byId.get(at.parent);
+    const slot = (at && top.get(at.id)) ?? areaSlotOf(p.id) ?? 1;
     parts.push(`${p.id}:${slot}`);
   }
   return parts.join(",");
@@ -1077,7 +1150,8 @@ function placeInner(
     const { show, outward } = labelMode(p, k);
     if (!show || outward) continue;
     const label = clip(n.title, p.depth === 0 ? 40 : 22);
-    const width = labelWidth(labelChars(label, markers(n, today)), font) + font * 0.3;
+    const pad = isOutlinedLabel(n, p) ? font * OUTLINE_PAD_X * 2 : 0;
+    const width = labelWidth(labelChars(label, markers(n, today)), font) + font * 0.3 + pad;
     const baseline = at.y + innerLabelY(p, r, z, font);
     items.push({
       id: p.id,
@@ -1314,42 +1388,61 @@ const Nodes = memo(function Nodes(props: NodesProps) {
               </g>
             )}
             {showLabel &&
-              (!outward ? (
-                <text
-                  className="label inner-label"
-                  transform={turn ? `rotate(${(-turn).toFixed(2)})` : undefined}
-                  y={innerLabelY(p, r, z, font)}
-                  fontSize={font}
-                >
-                  {label}
-                  {ms.map((m) => (
-                    <tspan key={m.key} className={`marker ${m.cls}`}>
-                      {" " + m.glyph}
-                    </tspan>
-                  ))}
-                </text>
-              ) : (
-                <text
-                  className="label"
-                  transform={`rotate(${rot.toFixed(2)})`}
-                  x={flip ? -offset : offset}
-                  dy="0.35em"
-                  textAnchor={flip ? "end" : "start"}
-                  fontSize={font}
-                >
-                  {label}
-                  {ms.map((m) => (
-                    <tspan key={m.key} className={`marker ${m.cls}`}>
-                      {" " + m.glyph}
-                    </tspan>
-                  ))}
-                  {hidden > 0 && <tspan className="hidden-count">{` +${hidden}`}</tspan>}
-                  {missing > 0 && (
-                    <tspan className="hidden-count">{` (+${missing} not loaded)`}</tspan>
-                  )}
-                  {busy && <tspan className="hidden-count"> loading…</tspan>}
-                </text>
-              ))}
+              (() => {
+                const text = !outward ? (
+                  <text
+                    className="label inner-label"
+                    y={innerLabelY(p, r, z, font)}
+                    fontSize={font}
+                  >
+                    {label}
+                    {ms.map((m) => (
+                      <tspan key={m.key} className={`marker ${m.cls}`}>
+                        {" " + m.glyph}
+                      </tspan>
+                    ))}
+                  </text>
+                ) : (
+                  <text
+                    className="label"
+                    x={flip ? -offset : offset}
+                    dy="0.35em"
+                    textAnchor={flip ? "end" : "start"}
+                    fontSize={font}
+                  >
+                    {label}
+                    {ms.map((m) => (
+                      <tspan key={m.key} className={`marker ${m.cls}`}>
+                        {" " + m.glyph}
+                      </tspan>
+                    ))}
+                    {hidden > 0 && <tspan className="hidden-count">{` +${hidden}`}</tspan>}
+                    {missing > 0 && (
+                      <tspan className="hidden-count">{` (+${missing} not loaded)`}</tspan>
+                    )}
+                    {busy && <tspan className="hidden-count"> loading…</tspan>}
+                  </text>
+                );
+                const at = outward
+                  ? `rotate(${rot.toFixed(2)})`
+                  : turn
+                    ? `rotate(${(-turn).toFixed(2)})`
+                    : undefined;
+                if (!isOutlinedLabel(n, p)) return <g transform={at}>{text}</g>;
+                const key = [label, ...ms.map((m) => m.glyph), hidden, missing, busy, outward].join(
+                  "|",
+                );
+                return (
+                  <Outlined
+                    transform={at}
+                    slot={areaSlots.get(n.id) ?? 1}
+                    font={font}
+                    measureKey={key}
+                  >
+                    {text}
+                  </Outlined>
+                );
+              })()}
             {needsFetch(store, n.id) && !busy && collapsed && <desc>children load on expand</desc>}
           </g>
         );
