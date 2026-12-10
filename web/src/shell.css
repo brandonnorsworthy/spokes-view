@@ -33,9 +33,40 @@
   min-height: 0;
   overflow: hidden;
 }
-.shell-panel > * {
+.shell-panel > :not(.panel-resizer) {
   flex: 1 1 auto;
   min-height: 0;
+}
+/* the panel's width handle, on its left edge (desktop only; not rendered on phones) */
+.shell-panel {
+  position: relative;
+}
+.panel-resizer {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.panel-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: transparent;
+}
+.panel-resizer:hover::after {
+  background: var(--line);
+}
+.panel-resizer:focus-visible::after,
+.panel-resizer.dragging::after {
+  background: var(--accent);
 }
 /* phone-only chrome */
 .shell-top,

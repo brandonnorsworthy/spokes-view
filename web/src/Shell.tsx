@@ -3,12 +3,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
 } from "react";
 import { BottomSheet } from "./BottomSheet";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
+import { PANEL_DEFAULT, PANEL_MIN, PANEL_STEP, usePanelWidth, type PanelWidth } from "./panelWidth";
 import {
   AreaItem,
   ServerControls,
@@ -174,6 +176,63 @@ function SheetSections({
   );
 }
 
+/** The drag handle on the docked panel's left edge (desktop only). */
+function PanelResizer({ pw }: { pw: PanelWidth }): ReactElement {
+  const drag = useRef<{ x: number; w: number; last: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  return (
+    <div
+      className={`panel-resizer ${dragging ? "dragging" : ""}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize details panel"
+      aria-valuenow={pw.width}
+      aria-valuemin={PANEL_MIN}
+      aria-valuemax={pw.max}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, w: pw.width, last: pw.width };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        d.last = d.w + (d.x - e.clientX);
+        pw.preview(d.last);
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        drag.current = null;
+        setDragging(false);
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        pw.commit(d.last);
+      }}
+      onPointerCancel={() => {
+        const d = drag.current;
+        if (!d) return;
+        drag.current = null;
+        setDragging(false);
+        pw.commit(d.last);
+      }}
+      onDoubleClick={() => {
+        pw.commit(PANEL_DEFAULT);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") pw.commit(pw.width + PANEL_STEP);
+        else if (e.key === "ArrowRight") pw.commit(pw.width - PANEL_STEP);
+        else if (e.key === "Home") pw.commit(PANEL_DEFAULT);
+        else return;
+        e.preventDefault();
+      }}
+    />
+  );
+}
+
 const SHEET_ID = "shell-filters";
 
 /**
@@ -183,6 +242,7 @@ const SHEET_ID = "shell-filters";
  */
 export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps): ReactElement {
   const phone = useIsPhone();
+  const pw = usePanelWidth();
   const [sheetWanted, setSheetWanted] = useState(false);
   const [findWanted, setFindWanted] = useState(false);
   const sheetOpen = phone && sheetWanted;
@@ -212,7 +272,7 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
   const classes = ["shell", panel ? "has-panel" : "", findOpen ? "find-open" : ""].join(" ");
 
   return (
-    <div className={classes}>
+    <div className={classes} style={{ "--panel-w": `${String(pw.width)}px` } as CSSProperties}>
       <header className="shell-top" inert={covered}>
         <BrandMark />
         <div className="shell-title">
@@ -246,6 +306,7 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
 
       {panel && (
         <div className="shell-panel" inert={covered}>
+          {!phone && <PanelResizer pw={pw} />}
           {panel}
         </div>
       )}

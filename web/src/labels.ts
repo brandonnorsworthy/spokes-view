@@ -71,8 +71,9 @@ export function placeInnerLabels(items: readonly LabelBox[]): Set<number> {
       else grid.set(key, [b]);
     }
   };
+  // A label never gives way to its own node's glyph (a nested area's pill holds its ring).
   const blocked = (b: LabelBox) =>
-    cellsOf(b).some((key) => grid.get(key)?.some((o) => overlaps(b, o)) ?? false);
+    cellsOf(b).some((key) => grid.get(key)?.some((o) => o.id !== b.id && overlaps(b, o)) ?? false);
 
   glyphs.forEach(add);
   fixed.forEach(add);

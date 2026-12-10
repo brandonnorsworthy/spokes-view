@@ -85,6 +85,21 @@ export function Legend(): ReactElement {
               area, in its colour (never finishes)
             </li>
             <li>
+              <svg width="28" height="16" aria-hidden="true">
+                <rect
+                  className="legend-pill nested"
+                  x="1.5"
+                  y="2.5"
+                  width="25"
+                  height="11"
+                  rx="5.5"
+                  style={{ stroke: "var(--area-1)" }}
+                />
+                <circle className="legend-track" cx="8" cy="8" r="3" style={{ strokeWidth: 1.6 }} />
+              </svg>
+              area inside an area: outlined in its colour, its ring inside
+            </li>
+            <li>
               <svg width="16" height="16" aria-hidden="true">
                 <circle className="legend-track" cx="8" cy="8" r="5.5" />
                 <circle

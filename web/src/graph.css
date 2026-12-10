@@ -83,6 +83,25 @@
 .legend-pill {
   stroke: none;
 }
+/* A nested area: a pill outlined in its top-level area's colour (--outline, set inline),
+   over the canvas so edges stop at its edge, holding its ring, title and hidden count. */
+.nested-pill,
+.legend-pill.nested {
+  fill: var(--bg);
+  stroke: var(--outline);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.nested-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  fill: var(--outline);
+  pointer-events: none;
+}
+.nested-count {
+  font-weight: 600;
+  opacity: 0.7;
+}
 .area-label {
   font-family: var(--font-ui);
   font-weight: 700;

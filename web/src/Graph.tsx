@@ -245,6 +245,11 @@ export function Graph(props: GraphProps): ReactElement {
         if (!p) return 0;
         const m = labelMode(p, lod);
         if (!m.show || !m.outward || leafLabelHidden(n, lod, compact)) return 0;
+        if (n && isNestedArea(n, p)) {
+          const hidden = n.child_count > 0 ? n.descendant_count : 0;
+          const pill = nestedPill(n, hidden, FONT * grow, outwardMaxChars(lod), today);
+          return pill.w + FONT * grow * 1.2;
+        }
         return outwardLabelPx(n, isAreaPill(n, p), today, grow, outwardMaxChars(lod));
       };
     };
@@ -393,6 +398,11 @@ export function Graph(props: GraphProps): ReactElement {
   const slotKey = areaSlotKey(layout, store, areaSlotOf);
   const areaSlots = useMemo(() => parseAreaSlotKey(slotKey), [slotKey]);
   const dim = useMemo(() => subtreeOf(layout, dimOutside), [layout, dimOutside]);
+  // Which inner labels have room: runs when the layout, store, zoom bucket or turn changes.
+  const placed = useMemo(
+    () => placeInner(layout, store, expanded, lod, rot),
+    [layout, store, expanded, lod, rot],
+  );
 
   // Wheel and pinch zoom, drag to pan. Listeners are native so wheel can preventDefault.
   useEffect(() => {
@@ -593,6 +603,7 @@ export function Graph(props: GraphProps): ReactElement {
           )}
           {selPath && <path className="edge-selected" d={selPath} />}
           <Nodes
+            placed={placed}
             layout={layout}
             store={store}
             expanded={expanded}
@@ -603,7 +614,17 @@ export function Graph(props: GraphProps): ReactElement {
             dim={dim}
             compact={compact}
           />
-          {sel && <SelectedRing p={sel} store={store} expanded={expanded} k={lod} turn={rot} />}
+          {sel && (
+            <SelectedRing
+              p={sel}
+              store={store}
+              expanded={expanded}
+              k={lod}
+              turn={rot}
+              placed={placed}
+              compact={compact}
+            />
+          )}
         </g>
       </svg>
       <div className="zoom-buttons" role="group" aria-label="Zoom">
@@ -655,6 +676,7 @@ const GLOW_COLOURS: Record<string, string> = {
 function glyphRadius(p: NodePos, store: Store, k: number): number {
   const n = store.nodes.get(p.id);
   if (n && isAreaPill(n, p)) return (FONT * onScreenGrowth(k)) / k;
+  if (n && isNestedArea(n, p)) return ((FONT * onScreenGrowth(k)) / k) * 0.85;
   const r = n ? glyphBase(n, p, store) : nodeRadius(p, false);
   return r * glyphScale(k, p.room, r);
 }
@@ -781,8 +803,7 @@ export function edgePath(p: NodePos, c: NodePos): string {
 /**
  * On-screen length, px, of a leaf's outward label at the outermost ring with its gap from
  * the node, as drawn at fit (a collapsed node shows its hidden count too). An area drawn as
- * a pill has no outward label: the pill, centred on the node, reaches half its width. A
- * deeper area is drawn like any other node, with an outward label.
+ * a pill has no outward label: the pill, centred on the node, reaches half its width.
  */
 function outwardLabelPx(
   n: ViewNode | undefined,
@@ -822,9 +843,137 @@ function isParent(n: ViewNode, p: NodePos, store: Store): boolean {
   return n.child_count > 0 || p.childCount > 0 || knownChildren(store, n.id).length > 0;
 }
 
-/** An area drawn as a pill: a depth-1 node of kind area. */
+/** An area below the hub: it takes an area colour (its own, or its top-level area's). */
+function isArea(n: ViewNode | undefined, p: NodePos): boolean {
+  return p.depth >= 1 && n?.kind === "area";
+}
+
+/** A top-level area (depth 1), drawn as a filled pill in its colour centred on its node. */
 function isAreaPill(n: ViewNode | undefined, p: NodePos): boolean {
   return p.depth === 1 && n?.kind === "area";
+}
+
+/** A nested area (below a top-level area): drawn as an outlined pill holding its ring. */
+function isNestedArea(n: ViewNode | undefined, p: NodePos): boolean {
+  return isArea(n, p) && p.depth > 1;
+}
+
+/** Share of the font a flipped nested pill reaches past its node. */
+const FLIP_INSET = 0.5;
+
+/** A nested area's pill: its text and sizes, layout units at label font size `font`. */
+interface NestedPill {
+  title: string;
+  /** "+N" hidden beneath when collapsed, else "". */
+  count: string;
+  w: number;
+  hh: number;
+  /** Radius of the progress ring inside the pill, on its left. */
+  rr: number;
+  padL: number;
+  gap: number;
+  countGap: number;
+}
+
+const measured = new Map<string, number>();
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Drawn width of bold UI text at font size `font`, measured on a canvas (cached per text);
+ * the character estimate where there is no canvas (tests). The cache is dropped once the
+ * web fonts load, so later draws use their real widths.
+ */
+function textPx(text: string, font: number): number {
+  if (measureCtx === undefined) {
+    measureCtx =
+      typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+    if (measureCtx) void document.fonts.ready.then(() => measured.clear());
+  }
+  if (!measureCtx) return labelWidth(text.length, font * PILL_BOLD);
+  let at100 = measured.get(text);
+  if (at100 === undefined) {
+    const family =
+      getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim() ||
+      "sans-serif";
+    measureCtx.font = `700 100px ${family}`;
+    at100 = measureCtx.measureText(text).width;
+    measured.set(text, at100);
+  }
+  return (at100 * font) / 100;
+}
+
+/** The pill of a nested area: [ring] title markers [+N], sized from the drawn text. */
+function nestedPill(
+  n: ViewNode,
+  hidden: number,
+  font: number,
+  maxChars: number,
+  today: string,
+): NestedPill {
+  const title = clip(n.title, maxChars);
+  const titleText =
+    title +
+    markers(n, today)
+      .map((m) => ` ${m.glyph}`)
+      .join("");
+  const count = hidden > 0 ? `+${hidden}` : "";
+  const hh = font * 0.85;
+  const rr = font * 0.42;
+  const padL = font * 0.42;
+  const gap = font * 0.38;
+  const countGap = font * 0.4;
+  const padR = font * 0.7;
+  const w =
+    padL +
+    2 * rr +
+    gap +
+    textPx(titleText, font) +
+    (count ? countGap + textPx(count, font) : 0) +
+    padR;
+  return { title, count, w, hh, rr, padL, gap, countGap };
+}
+
+/**
+ * How a nested area is drawn: centred on its node when open and its pill has room
+ * ("centre"), running out along its spoke when it ends a branch ("out", or "flip" where
+ * that text would read upside down), or as just its ring in an outline ("compact") when
+ * there is no room for the text.
+ */
+type NestedMode = "centre" | "out" | "flip" | "compact";
+
+function nestedMode(
+  n: ViewNode,
+  p: NodePos,
+  k: number,
+  turn: number,
+  placed: ReadonlySet<number>,
+  compact: boolean,
+): NestedMode {
+  const { show, outward } = labelMode(p, k);
+  if (outward) {
+    if (!show || leafLabelHidden(n, k, compact)) return "compact";
+    return labelFlip(p.angle, turn) ? "flip" : "out";
+  }
+  return placed.has(n.id) ? "centre" : "compact";
+}
+
+/** Left edge of a nested pill in its own frame, and how far its far end reaches out. */
+function nestedSpan(
+  pill: NestedPill,
+  mode: NestedMode,
+  font: number,
+): { x0: number; outer: number } {
+  if (mode === "out") return { x0: -(pill.padL + pill.rr), outer: pill.w - pill.padL - pill.rr };
+  if (mode === "flip")
+    return { x0: -pill.w + font * FLIP_INSET, outer: pill.w - font * FLIP_INSET };
+  return { x0: -pill.w / 2, outer: pill.w / 2 };
+}
+
+/** Rotation of a nested pill's frame in the node's frame, degrees. */
+function nestedFrame(mode: NestedMode, deg: number, turn: number): number {
+  if (mode === "out") return deg;
+  if (mode === "flip") return deg + 180;
+  return -turn;
 }
 
 function nodeRadius(p: NodePos, parent: boolean): number {
@@ -888,20 +1037,28 @@ function hiddenBeneath(n: ViewNode, p: NodePos, expanded: ReadonlySet<number>): 
 }
 
 /**
- * Colour slots of the drawn areas as a string key ("id:slot,…"): `areaSlotOf` where it
- * knows the area, else the area's place among the root's areas, cycling through the colours.
+ * Colour slots of the drawn areas as a string key ("id:slot,…"). A top-level area takes
+ * `areaSlotOf` where it knows the area, else its place among the root's areas, cycling
+ * through the colours; a nested area takes the slot of the top-level area it sits under.
  */
 function areaSlotKey(
   layout: Layout,
   store: Store,
   areaSlotOf: (id: number) => number | null,
 ): string {
-  const parts: string[] = [];
+  const top = new Map<number, number>();
   let index = 0;
   for (const p of layout.nodes) {
-    if (!isAreaPill(store.nodes.get(p.id), p)) continue;
-    const slot = areaSlotOf(p.id) ?? (index % AREA_COLOURS) + 1;
+    if (p.depth !== 1 || !isArea(store.nodes.get(p.id), p)) continue;
+    top.set(p.id, areaSlotOf(p.id) ?? (index % AREA_COLOURS) + 1);
     index++;
+  }
+  const parts: string[] = [];
+  for (const p of layout.nodes) {
+    if (!isArea(store.nodes.get(p.id), p)) continue;
+    let at: NodePos | undefined = p;
+    while (at && at.depth > 1 && at.parent !== null) at = layout.byId.get(at.parent);
+    const slot = (at && top.get(at.id)) ?? areaSlotOf(p.id) ?? 1;
     parts.push(`${p.id}:${slot}`);
   }
   return parts.join(",");
@@ -947,12 +1104,44 @@ interface SelectedRingProps {
   expanded: ReadonlySet<number>;
   k: number;
   turn: number;
+  placed: ReadonlySet<number>;
+  compact: boolean;
 }
 
 /** The ring around the selected node: a rounded box around an area's pill. */
-function SelectedRing({ p, store, expanded, k, turn }: SelectedRingProps): ReactElement | null {
+function SelectedRing(props: SelectedRingProps): ReactElement | null {
+  const { p, store, expanded, k, turn, placed, compact } = props;
   const n = store.nodes.get(p.id);
   if (!n) return null;
+  if (isNestedArea(n, p)) {
+    const font = (FONT * onScreenGrowth(k)) / k;
+    const pad = font * 0.4;
+    const mode = nestedMode(n, p, k, turn, placed, compact);
+    const outward = labelMode(p, k).outward;
+    const pill = nestedPill(
+      n,
+      hiddenBeneath(n, p, expanded),
+      font,
+      outward ? outwardMaxChars(k) : 22,
+      store.meta?.today ?? "",
+    );
+    const at = `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`;
+    if (mode === "compact")
+      return <circle className="selected-ring" cx={p.x} cy={p.y} r={pill.hh + pad} />;
+    const deg = (p.angle * 180) / Math.PI - 90;
+    const { x0 } = nestedSpan(pill, mode, font);
+    return (
+      <rect
+        className="selected-ring"
+        transform={`${at} rotate(${nestedFrame(mode, deg, turn).toFixed(2)})`}
+        x={x0 - pad}
+        y={-pill.hh - pad}
+        width={pill.w + 2 * pad}
+        height={2 * (pill.hh + pad)}
+        rx={pill.hh + pad}
+      />
+    );
+  }
   if (isAreaPill(n, p)) {
     const font = (FONT * onScreenGrowth(k)) / k;
     const { hw, hh } = pillHalf(areaPillText(n, hiddenBeneath(n, p, expanded)), font);
@@ -1014,6 +1203,8 @@ interface NodesProps {
   dim: ReadonlySet<number> | null;
   /** Phone: leaves' labels wait for a closer zoom. */
   compact: boolean;
+  /** Inner labels (and open nested areas' pills) that have room, from `placeInner`. */
+  placed: ReadonlySet<number>;
 }
 
 /** Characters in a label with its marker glyphs, for estimating its width. */
@@ -1061,6 +1252,22 @@ function placeInner(
     if (isAreaPill(n, p)) {
       const { hw, hh } = pillHalf(areaPillText(n, hiddenBeneath(n, p, expanded)), font);
       items.push({ id: p.id, x: at.x - hw, y: at.y - hh, width: 2 * hw, height: 2 * hh, rank: -1 });
+      continue;
+    }
+    if (isNestedArea(n, p)) {
+      // Its ring always shows; an open one competes for room for its whole pill.
+      const pill = nestedPill(n, hiddenBeneath(n, p, expanded), font, 22, today);
+      const hh = pill.hh;
+      items.push({ id: p.id, x: at.x - hh, y: at.y - hh, width: 2 * hh, height: 2 * hh, rank: -1 });
+      if (p.childCount > 0)
+        items.push({
+          id: p.id,
+          x: at.x - pill.w / 2,
+          y: at.y - hh,
+          width: pill.w,
+          height: 2 * hh,
+          rank: innerLabelRank(p.depth, n.descendant_count),
+        });
       continue;
     }
     const r = glyphBase(n, p, store);
@@ -1180,17 +1387,127 @@ function AreaPill(props: AreaPillProps): ReactElement {
   );
 }
 
+interface NestedAreaPillProps {
+  pill: NestedPill;
+  mode: NestedMode;
+  slot: number;
+  font: number;
+  turn: number;
+  /** The spoke's direction, degrees (0 = right). */
+  deg: number;
+  /** Share of its children done, for the ring. */
+  progress: number;
+  ms: readonly { key: string; cls: string; glyph: string }[];
+  prio: number | null;
+  ownPrio: boolean;
+  collapsed: boolean;
+  busy: boolean;
+  alert: boolean;
+  toggle: { open: boolean } | null;
+}
+
+/**
+ * A nested area: a pill outlined in its top-level area's colour holding, left to right,
+ * its progress ring, its title (with markers) and the count hidden beneath. Without room
+ * for the text ("compact") only the ring shows, in an outlined circle.
+ */
+function NestedAreaPill(props: NestedAreaPillProps): ReactElement {
+  const { pill, mode, slot, font, turn, deg, progress, ms, prio, ownPrio } = props;
+  const { collapsed, busy, alert, toggle } = props;
+  const s = font / FONT;
+  const { hh, rr } = pill;
+  const circ = 2 * Math.PI * rr;
+  const ring = font * 0.17;
+  const colour = { ["--outline" as string]: `var(--area-${slot})` };
+  const arc = (cx: number, frame: number) =>
+    progress > 0 && (
+      <circle
+        className="progress-arc"
+        cx={cx}
+        r={rr}
+        style={{ strokeWidth: ring }}
+        transform={`rotate(${(-90 - frame - turn).toFixed(2)} ${cx.toFixed(2)} 0)`}
+        strokeDasharray={`${(progress * circ).toFixed(2)} ${circ.toFixed(2)}`}
+      />
+    );
+  const halos = (shape: (cls: string, grow: number) => ReactElement) => (
+    <>
+      {prio !== null && shape(`prio p${prio} ${ownPrio ? "own" : "inherited"}`, 3.5 * s)}
+      {collapsed && shape("collapsed-halo", (prio ? 7 : 4) * s)}
+      {busy && shape("busy pill-busy", 9 * s)}
+    </>
+  );
+  if (mode === "compact") {
+    return (
+      <g className="nested-area" style={colour}>
+        {halos((cls, grow) => (
+          <circle className={cls} r={hh + grow} />
+        ))}
+        <circle className="nested-pill" r={hh} />
+        <circle className="track nested-track" r={rr} style={{ strokeWidth: ring }} />
+        {arc(0, 0)}
+        {alert && <circle className="alert-dot" cx={hh * 0.7} cy={-hh * 0.7} r={3.2 * s} />}
+        {toggle && <Toggle at={along(deg, hh + 8 * s)} open={toggle.open} scale={s} />}
+      </g>
+    );
+  }
+  const frame = nestedFrame(mode, deg, turn);
+  const { x0, outer } = nestedSpan(pill, mode, font);
+  const cx = x0 + pill.padL + rr;
+  let reach = outer;
+  if (mode === "centre") {
+    // The toggle sits where the spoke leaves the pill, as for a top-level area.
+    const a = ((deg + turn) * Math.PI) / 180;
+    reach = Math.min(
+      Math.abs(Math.cos(a)) > 1e-6 ? pill.w / 2 / Math.abs(Math.cos(a)) : Infinity,
+      Math.abs(Math.sin(a)) > 1e-6 ? hh / Math.abs(Math.sin(a)) : Infinity,
+    );
+  }
+  return (
+    <g className="nested-area" style={colour}>
+      <g transform={`rotate(${frame.toFixed(2)})`}>
+        {halos((cls, grow) => (
+          <rect
+            className={cls}
+            x={x0 - grow}
+            y={-hh - grow}
+            width={pill.w + 2 * grow}
+            height={2 * (hh + grow)}
+            rx={hh + grow}
+          />
+        ))}
+        <rect className="nested-pill" x={x0} y={-hh} width={pill.w} height={2 * hh} rx={hh} />
+        <circle className="track nested-track" cx={cx} r={rr} style={{ strokeWidth: ring }} />
+        {arc(cx, frame)}
+        <text className="nested-label" x={cx + rr + pill.gap} dy="0.35em" fontSize={font}>
+          {pill.title}
+          {ms.map((m) => (
+            <tspan key={m.key} className={`marker ${m.cls}`}>
+              {" " + m.glyph}
+            </tspan>
+          ))}
+          {pill.count && (
+            <tspan className="nested-count" dx={pill.countGap}>
+              {pill.count}
+            </tspan>
+          )}
+        </text>
+        {alert && (
+          <circle className="alert-dot" cx={x0 + pill.w - hh * 0.4} cy={-hh * 0.8} r={3.2 * s} />
+        )}
+      </g>
+      {toggle && <Toggle at={along(deg, reach + 8 * s)} open={toggle.open} scale={s} />}
+    </g>
+  );
+}
+
 const Nodes = memo(function Nodes(props: NodesProps) {
-  const { layout, store, expanded, loading, k, turn, areaSlots, dim, compact } = props;
+  const { layout, store, expanded, loading, k, turn, areaSlots, dim, compact, placed } = props;
   const today = store.meta?.today ?? "";
   // Labels keep the same size on screen when zoomed out and grow gently with glyphs past 1x.
   const grow = onScreenGrowth(k);
   const font = (FONT * grow) / k;
-  // Runs only when the layout, store, zoom bucket or turn changes, never per frame.
-  const placed = useMemo(
-    () => placeInner(layout, store, expanded, k, turn),
-    [layout, store, expanded, k, turn],
-  );
+
   // Progress depends on the store only, so a zoom or turn does not recount it.
   const progressById = useMemo(() => progressMap(layout, store), [layout, store]);
   return (
@@ -1207,11 +1524,16 @@ const Nodes = memo(function Nodes(props: NodesProps) {
         const busy = loading.has(n.id);
         const ms = markers(n, today);
         const area = isAreaPill(n, p);
+        const nested = isNestedArea(n, p);
         const { show, outward } = labelMode(p, k);
         // Inner labels also give way to a higher-ranked label or a glyph they would cover.
         // An area's label is in its pill; a compact tree keeps leaves unlabelled until close.
         const showLabel =
-          !area && show && !leafLabelHidden(n, k, compact) && (outward || placed.has(n.id));
+          !area &&
+          !nested &&
+          show &&
+          !leafLabelHidden(n, k, compact) &&
+          (outward || placed.has(n.id));
         const maxChars = p.depth === 0 ? 40 : outward ? outwardMaxChars(k) : 22;
         const missing = missingChildren(store, n.id);
         const hidden = collapsed ? n.descendant_count : 0;
@@ -1262,7 +1584,24 @@ const Nodes = memo(function Nodes(props: NodesProps) {
             aria-expanded={hasKids ? isOpen : undefined}
           >
             <title>{`${spokeId(n.id)}  ${n.title}\n${describe}`}</title>
-            {area ? (
+            {nested ? (
+              <NestedAreaPill
+                pill={nestedPill(n, hidden, font, outward ? outwardMaxChars(k) : 22, today)}
+                mode={nestedMode(n, p, k, turn, placed, compact)}
+                slot={areaSlots.get(n.id) ?? 1}
+                font={font}
+                turn={turn}
+                deg={deg}
+                progress={progressById.get(n.id) ?? 0}
+                ms={ms}
+                prio={prio}
+                ownPrio={ownPrio}
+                collapsed={collapsed}
+                busy={busy}
+                alert={isAlert(n, today)}
+                toggle={hasKids ? { open: isOpen } : null}
+              />
+            ) : area ? (
               <AreaPill
                 text={areaPillText(n, hidden)}
                 slot={areaSlots.get(n.id) ?? 1}
@@ -1314,42 +1653,48 @@ const Nodes = memo(function Nodes(props: NodesProps) {
               </g>
             )}
             {showLabel &&
-              (!outward ? (
-                <text
-                  className="label inner-label"
-                  transform={turn ? `rotate(${(-turn).toFixed(2)})` : undefined}
-                  y={innerLabelY(p, r, z, font)}
-                  fontSize={font}
-                >
-                  {label}
-                  {ms.map((m) => (
-                    <tspan key={m.key} className={`marker ${m.cls}`}>
-                      {" " + m.glyph}
-                    </tspan>
-                  ))}
-                </text>
-              ) : (
-                <text
-                  className="label"
-                  transform={`rotate(${rot.toFixed(2)})`}
-                  x={flip ? -offset : offset}
-                  dy="0.35em"
-                  textAnchor={flip ? "end" : "start"}
-                  fontSize={font}
-                >
-                  {label}
-                  {ms.map((m) => (
-                    <tspan key={m.key} className={`marker ${m.cls}`}>
-                      {" " + m.glyph}
-                    </tspan>
-                  ))}
-                  {hidden > 0 && <tspan className="hidden-count">{` +${hidden}`}</tspan>}
-                  {missing > 0 && (
-                    <tspan className="hidden-count">{` (+${missing} not loaded)`}</tspan>
-                  )}
-                  {busy && <tspan className="hidden-count"> loading…</tspan>}
-                </text>
-              ))}
+              (() => {
+                const text = !outward ? (
+                  <text
+                    className="label inner-label"
+                    y={innerLabelY(p, r, z, font)}
+                    fontSize={font}
+                  >
+                    {label}
+                    {ms.map((m) => (
+                      <tspan key={m.key} className={`marker ${m.cls}`}>
+                        {" " + m.glyph}
+                      </tspan>
+                    ))}
+                  </text>
+                ) : (
+                  <text
+                    className="label"
+                    x={flip ? -offset : offset}
+                    dy="0.35em"
+                    textAnchor={flip ? "end" : "start"}
+                    fontSize={font}
+                  >
+                    {label}
+                    {ms.map((m) => (
+                      <tspan key={m.key} className={`marker ${m.cls}`}>
+                        {" " + m.glyph}
+                      </tspan>
+                    ))}
+                    {hidden > 0 && <tspan className="hidden-count">{` +${hidden}`}</tspan>}
+                    {missing > 0 && (
+                      <tspan className="hidden-count">{` (+${missing} not loaded)`}</tspan>
+                    )}
+                    {busy && <tspan className="hidden-count"> loading…</tspan>}
+                  </text>
+                );
+                const at = outward
+                  ? `rotate(${rot.toFixed(2)})`
+                  : turn
+                    ? `rotate(${(-turn).toFixed(2)})`
+                    : undefined;
+                return <g transform={at}>{text}</g>;
+              })()}
             {needsFetch(store, n.id) && !busy && collapsed && <desc>children load on expand</desc>}
           </g>
         );

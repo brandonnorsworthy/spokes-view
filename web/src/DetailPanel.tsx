@@ -78,6 +78,30 @@ export interface BranchProgress {
  * Done / in progress / total for a node: its own `progress` when the server gives one,
  * else counted from the known children plus the closed children the tree leaves out.
  */
+/** How a child is drawn in the Children list: a filled or outlined area pill, or a dot. */
+export interface ChildPill {
+  slot: number;
+  /** A nested area: outlined in the colour, as on the tree; else filled like a top-level area. */
+  outlined: boolean;
+}
+
+/**
+ * The pill an area child gets in the Children list, matching the tree. Under an area
+ * (`areaSlot` set) every area child is nested, so it is outlined in that area's colour.
+ * Under the hub (no area) area children are top-level areas: filled, in their own slot by
+ * their place among the area children, as the tree assigns them. Null for a task.
+ */
+export function childPill(
+  kid: ViewNode,
+  kids: readonly ViewNode[],
+  areaSlot: number | null,
+): ChildPill | null {
+  if (kid.kind !== "area") return null;
+  if (areaSlot !== null) return { slot: areaSlot, outlined: true };
+  const index = kids.filter((k) => k.kind === "area").findIndex((k) => k.id === kid.id);
+  return { slot: (Math.max(index, 0) % 6) + 1, outlined: false };
+}
+
 export function branchProgress(n: ViewNode, kids: ViewNode[]): BranchProgress | null {
   const active = kids.filter((k) => k.status === "in_progress").length;
   if (n.progress) {
@@ -356,15 +380,33 @@ export function NodeDetails(props: DetailsProps): ReactElement {
             <>
               <h3>Children</h3>
               <ul className="dp-children">
-                {shown.map((k) => (
-                  <li key={k.id}>
-                    <button type="button" onClick={() => onSelect(k.id)}>
-                      <span className={`status-dot s-${k.status}`} aria-hidden="true" />
-                      <span className="dp-child-title">{k.title}</span>
-                      <span className={`status-text s-${k.status}`}>{STATUS_LABEL[k.status]}</span>
-                    </button>
-                  </li>
-                ))}
+                {shown.map((k) => {
+                  const pill = childPill(k, kids, slot);
+                  return (
+                    <li key={k.id}>
+                      <button type="button" onClick={() => onSelect(k.id)}>
+                        {pill ? (
+                          <span className="dp-child-title">
+                            <span
+                              className={pill.outlined ? "dp-child-pill outlined" : "dp-child-pill"}
+                              style={{ ["--pill" as string]: `var(--area-${pill.slot})` }}
+                            >
+                              {k.title}
+                            </span>
+                          </span>
+                        ) : (
+                          <>
+                            <span className={`status-dot s-${k.status}`} aria-hidden="true" />
+                            <span className="dp-child-title">{k.title}</span>
+                          </>
+                        )}
+                        <span className={`status-text s-${k.status}`}>
+                          {STATUS_LABEL[k.status]}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
               {more > 0 && <p className="muted small">+{more} more</p>}
             </>

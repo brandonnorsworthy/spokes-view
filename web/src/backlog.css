@@ -12,6 +12,7 @@
   min-width: 0;
 }
 .bl-path {
+  flex: 0 1000 auto; /* the path gives up its space first, then the title */
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -19,9 +20,14 @@
   min-width: 0;
 }
 .bl-crumbs strong {
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bl-count {
+  flex: none;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
