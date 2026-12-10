@@ -296,6 +296,27 @@ button.dp-next:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An area child: a small pill like the tree's, filled for a top-level area, outlined in
+   the area's colour (--pill, set inline) for a nested one. */
+.dp-child-pill {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.05rem 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-weight: 700;
+  color: var(--on-area);
+  background: var(--pill);
+  border: 1.5px solid var(--pill);
+  border-radius: 999px;
+}
+.dp-child-pill.outlined {
+  color: var(--pill);
+  background: transparent;
+}
 .dp-children .status-text {
   font-size: var(--fs-xs);
 }

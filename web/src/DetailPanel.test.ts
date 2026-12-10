@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DetailPanel, branchProgress, type DetailState } from "./DetailPanel";
+import { DetailPanel, branchProgress, childPill, type DetailState } from "./DetailPanel";
 import type { ViewNode } from "./types";
 
 function node(over: Partial<ViewNode>): ViewNode {
@@ -168,6 +168,27 @@ describe("DetailPanel", () => {
     const area = node({ id: 2, kind: "area", title: "Work", child_count: 1 });
     const html = render({ detail: detailOf(area), children: [] });
     expect(html).toContain("var(--area-3)");
+  });
+});
+
+describe("childPill", () => {
+  const a = node({ id: 20, kind: "area", title: "A" });
+  const t = node({ id: 21, title: "T" });
+  const b = node({ id: 22, kind: "area", title: "B" });
+  it("is null for a task", () => {
+    expect(childPill(t, [a, t, b], 3)).toBeNull();
+  });
+  it("outlines a nested area in the parent area's colour", () => {
+    expect(childPill(b, [a, t, b], 3)).toEqual({ slot: 3, outlined: true });
+  });
+  it("fills a top-level area in its slot by place among the area children", () => {
+    expect(childPill(a, [a, t, b], null)).toEqual({ slot: 1, outlined: false });
+    expect(childPill(b, [a, t, b], null)).toEqual({ slot: 2, outlined: false });
+  });
+  it("draws area children as pills in the panel", () => {
+    const html = render({ children: [a, t] });
+    expect(html).toContain("dp-child-pill outlined");
+    expect(html).toContain("--pill:var(--area-3)");
   });
 });
 
