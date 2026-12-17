@@ -42,6 +42,10 @@ export interface ViewNode {
   answered: boolean;
   repeat: string | null;
   has_notes: boolean;
+  /** Spokes 0.44.0+: the node carries a roadmap page. Missing on an older server: none. */
+  has_roadmap?: boolean;
+  /** Spokes 0.44.0+: the node carries a takeaway page. */
+  has_takeaway?: boolean;
   unplanned: boolean;
   is_step: boolean;
   is_next: boolean;
@@ -168,6 +172,10 @@ export interface SearchHit {
   path: Crumb[];
   /** Why it matched when the title did not: `alias "nas"` or `in notes`. */
   via: string | null;
+  /** Spokes 0.44.0+: the node carries a roadmap page. */
+  has_roadmap?: boolean;
+  /** Spokes 0.44.0+: the node carries a takeaway page. */
+  has_takeaway?: boolean;
   /** Spokes 0.11.0+: the node's ID was typed (958, SPOKE-958). */
   id_match?: boolean;
   /** Spokes 0.11.0+: the keywords this hit matched, a subset of `keywords`. */

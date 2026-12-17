@@ -31,10 +31,9 @@ import {
   TYPE_LABEL,
   clock,
 } from "./format";
+import { DocIndicators } from "./DocIndicators";
 import { FindBox } from "./FindBox";
 import type { MenuVia } from "./Graph";
-import { kanbanUrl } from "./kanban";
-import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import { revealNode } from "./reveal";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
@@ -47,6 +46,7 @@ import { filterFrom, NODE_PARAM, replaceQuery, treeUrl, withFilter } from "./url
 import { TypeRefinementChips } from "./TypeRefinementChips";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
+import { focusLinks } from "./viewFocus";
 
 interface Props {
   server: string | null;
@@ -150,16 +150,16 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     document.title = `${title} · Spokes View`;
   }, [rootNode]);
 
-  const treeLink = server ? treeUrl(server, shown, nextOnly) : "/";
+  // One node is in focus across the views: this list's root (the whole tree when it is the root).
+  const links = focusLinks(server, rootId, rootNode, shown, nextOnly);
+  const treeLink = links.tree;
   // A node not in this list opens on the tree, which loads the branches down to it.
   const showOnTree = useCallback(
     (id: number, show: Shown) => {
-      const href = server
-        ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}`
-        : treeLink;
+      const href = server ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}` : "/";
       window.location.assign(href);
     },
-    [server, nextOnly, treeLink],
+    [server, nextOnly],
   );
   const jump = useCallback(
     (id: number) => {
@@ -239,6 +239,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         {rows.map((r) => (
           <li key={r.node.id}>
             <BacklogRow
+              server={server}
               row={r}
               today={today}
               open={filtering || !collapsed.has(r.node.id)}
@@ -380,11 +381,10 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
       sidebar={{
         view: "backlog",
         links: {
-          tree: treeLink,
+          ...links,
           backlog: server ? backlogUrl(server, rootId, shown, filter, nextOnly) : "/",
-          kanban: server ? kanbanUrl(server, rootId, undefined, shown, nextOnly) : null,
-          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
+        focus: rootId > 1 ? { id: rootId, title: rootNode?.title ?? null } : null,
         find: (
           <FindBox
             server={server}
@@ -417,6 +417,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
 }
 
 function BacklogRow({
+  server,
   row,
   today,
   open,
@@ -427,6 +428,7 @@ function BacklogRow({
   onOpen,
   onMenu,
 }: {
+  server: string | null;
   row: Row;
   today: string;
   open: boolean;
@@ -498,6 +500,7 @@ function BacklogRow({
           ))}
         </span>
       </button>
+      <DocIndicators node={n} server={server} className="row-docs" />
     </div>
   );
 }

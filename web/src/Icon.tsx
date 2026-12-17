@@ -24,6 +24,21 @@ const PATHS = {
       <path d="m10.5 10.5 3.5 3.5" />
     </>
   ),
+  // A winding route from a start dot to a flag: the roadmap page.
+  roadmap: (
+    <>
+      <circle cx="3.5" cy="12.5" r="1.6" />
+      <path d="M5.1 12.5H10a2.5 2.5 0 0 0 0-5H6a2.5 2.5 0 0 1 0-5h5.5" />
+      <path d="M10.5 .8 12.6 2.5 10.5 4.2" />
+    </>
+  ),
+  // A lightbulb: the takeaway page.
+  takeaway: (
+    <>
+      <path d="M8 1.5a4.5 4.5 0 0 0-2.7 8.1c.4.3.7.8.7 1.3v.6h4v-.6c0-.5.3-1 .7-1.3A4.5 4.5 0 0 0 8 1.5Z" />
+      <path d="M6.5 13.6h3M7.2 15h1.6" />
+    </>
+  ),
   options: <path d="M2 3.5h12M4.5 8h7M7 12.5h2" />,
   more: (
     <>
@@ -62,6 +77,11 @@ const PATHS = {
 } as const;
 
 export type IconName = keyof typeof PATHS;
+
+/** An icon's strokes, to draw inside an SVG of your own (the tree's labels). */
+export function iconPaths(name: IconName): ReactElement {
+  return PATHS[name];
+}
 
 /** A small line icon, coloured by the surrounding text. */
 export function Icon({ name, size = "1.15em" }: { name: IconName; size?: string }): ReactElement {

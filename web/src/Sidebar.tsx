@@ -1,18 +1,20 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { fetchInfo } from "./api";
-import { nudgeText } from "./docs";
+import type { ReactElement, ReactNode } from "react";
+import { spokeId } from "./format";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
+import { NudgeLine } from "./Nudge";
 import type { Shown } from "./types";
+import type { ViewLinkSet } from "./viewFocus";
 
-export type ViewName = "tree" | "backlog" | "kanban" | "tracked";
+export type { ViewLinkSet };
 
-export interface ViewLinkSet {
-  tree: string;
-  backlog: string;
-  /** Null when the page has no board to link to; the Kanban entry is then disabled. */
-  kanban: string | null;
-  tracked: string;
+export type ViewName = "tree" | "backlog" | "kanban" | "roadmap" | "takeaway" | "tracked";
+
+/** The node every view is focused on, shown above the views list. */
+export interface FocusLabel {
+  id: number;
+  /** Null until the page knows it. */
+  title: string | null;
 }
 
 /** One area in the sidebar and the phone filter sheet: a link (`href`) or a filter (`onPick`). */
@@ -38,6 +40,8 @@ export interface RefreshControl {
 export interface SidebarProps {
   view: ViewName;
   links: ViewLinkSet;
+  /** The focused node, or null for the whole tree. */
+  focus?: FocusLabel | null;
   /** The find box (a `FindBox`). */
   find: ReactNode;
   areas: SidebarArea[];
@@ -57,8 +61,44 @@ export const VIEWS: readonly { view: ViewName; label: string; icon: IconName }[]
   { view: "tree", label: "Tree", icon: "tree" },
   { view: "backlog", label: "Backlog", icon: "backlog" },
   { view: "kanban", label: "Kanban", icon: "board" },
+  { view: "roadmap", label: "Roadmap", icon: "roadmap" },
+  { view: "takeaway", label: "Takeaway", icon: "takeaway" },
   { view: "tracked", label: "Tracked", icon: "tracked" },
 ];
+
+/**
+ * The views to list: Roadmap and Takeaway only when the focused node has such a page (or one is
+ * open), the rest always.
+ */
+export function visibleViews(
+  links: Pick<ViewLinkSet, "roadmap" | "takeaway">,
+  current: ViewName,
+): typeof VIEWS {
+  return VIEWS.filter(
+    (v) =>
+      (v.view !== "roadmap" || links.roadmap !== null || current === "roadmap") &&
+      (v.view !== "takeaway" || links.takeaway !== null || current === "takeaway"),
+  );
+}
+
+/** The focused node, as a line above the views: every view link carries it. */
+export function FocusLine({
+  focus,
+}: {
+  focus: FocusLabel | null | undefined;
+}): ReactElement | null {
+  if (!focus) return null;
+  return (
+    <p
+      className="side-focus"
+      title={focus.title ? `${spokeId(focus.id)} ${focus.title}` : undefined}
+    >
+      <span className="side-focus-label">Focus</span>
+      <span className="mono">{spokeId(focus.id)}</span>
+      {focus.title && <span className="side-focus-title">{focus.title}</span>}
+    </p>
+  );
+}
 
 /** The icon for a view, shared by the sidebar and the phone tab bar. */
 export function ViewIcon({ view }: { view: ViewName }): ReactElement {
@@ -157,22 +197,7 @@ export function ShowSwitches({
   );
 }
 
-/** The server picker, the refresh button and when the view last changed. */
-/** A read-only line: whether the server nudges agents to write roadmaps (nothing if too old). */
-function NudgeLine({ name }: { name: string | null | undefined }): ReactElement | null {
-  const [got, setGot] = useState<{ name: string; text: string | null } | null>(null);
-  useEffect(() => {
-    if (!name) return;
-    const ctl = new AbortController();
-    fetchInfo(name, ctl.signal)
-      .then((info) => setGot({ name, text: nudgeText(info) }))
-      .catch(() => undefined);
-    return () => ctl.abort();
-  }, [name]);
-  const text = got && got.name === name ? got.text : null;
-  return text ? <p className="side-nudge">{text}</p> : null;
-}
-
+/** The server picker, the refresh button, when the view last changed and the nudges setting. */
 export function ServerControls({
   server,
   serverName,
@@ -193,10 +218,12 @@ export function ServerControls({
           <RefreshIcon />
         </button>
       </div>
-      <p className="side-updated" aria-live="polite">
-        {refresh.caption}
-      </p>
-      <NudgeLine name={serverName} />
+      <div className="side-status">
+        <p className="side-updated" aria-live="polite">
+          {refresh.caption}
+        </p>
+        <NudgeLine name={serverName} tick={refresh.caption} />
+      </div>
     </>
   );
 }
@@ -205,6 +232,7 @@ export function ServerControls({
 export function Sidebar({
   view,
   links,
+  focus,
   find,
   areas,
   shown,
@@ -218,7 +246,7 @@ export function Sidebar({
 }: SidebarProps): ReactElement {
   return (
     <nav className="side" aria-label="Spokes">
-      <a className="side-brand" href={links.tree}>
+      <a className="side-brand" href={links.home} aria-label="Spokes View, whole tree">
         <BrandMark />
         <span className="wordmark">
           Spokes <span className="wordmark-accent">View</span>
@@ -231,7 +259,8 @@ export function Sidebar({
         <h2 id="side-views" className="side-heading">
           Views
         </h2>
-        {VIEWS.map(({ view: v, label }) => {
+        <FocusLine focus={focus} />
+        {visibleViews(links, view).map(({ view: v, label }) => {
           const href = links[v];
           if (href === null) {
             return (

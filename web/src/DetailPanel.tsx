@@ -10,9 +10,7 @@ import {
   typeOf,
 } from "./format";
 import type { DocSummary, NodeResponse, ViewNode } from "./types";
-import { DocViewer } from "./DocViewer";
-import { closeDoc, openDoc, setDocVersion, useDocRoute } from "./docRoute";
-import { orderedDocs, summaryLine } from "./docs";
+import { docViewUrl, orderedDocs, summaryLine } from "./docs";
 import { Icon } from "./Icon";
 import { useIsPhone } from "./Shell";
 import { useSheetSnap, type SheetGrip } from "./useSheetSnap";
@@ -26,7 +24,10 @@ export function localizeTimes(text: string, timeZone: string): string {
   );
 }
 
-/** One button per page the node carries, and the full-screen viewer when the URL asks for one. */
+/**
+ * One link per page the node carries. A click opens that page's view in the same tab (and puts
+ * the node in focus, as every view link does); Cmd/middle-click opens a new one.
+ */
 function Documents({
   server,
   node,
@@ -38,38 +39,17 @@ function Documents({
   docs: DocSummary[] | undefined;
   timeZone: string;
 }): ReactElement | null {
-  const route = useDocRoute();
   const list = orderedDocs(docs);
-  const open = route?.node === node ? route : null;
-  if (list.length === 0 && !open) return null;
+  if (list.length === 0) return null;
   return (
-    <>
-      {list.length > 0 && (
-        <div className="dp-docs">
-          {list.map((d) => (
-            <button
-              key={d.kind}
-              type="button"
-              className="doc-btn"
-              onClick={() => openDoc(node, d.kind)}
-            >
-              <span className="doc-btn-label">View {d.kind}</span>
-              <span className="doc-btn-line">{summaryLine(d, timeZone)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {open && (
-        <DocViewer
-          server={server}
-          id={node}
-          kind={open.kind}
-          version={open.version}
-          onVersion={(v) => setDocVersion(open, v)}
-          onClose={closeDoc}
-        />
-      )}
-    </>
+    <div className="dp-docs">
+      {list.map((d) => (
+        <a key={d.kind} className="doc-btn" href={docViewUrl(server, node, d.kind)}>
+          <span className="doc-btn-label">View {d.kind}</span>
+          <span className="doc-btn-line">{summaryLine(d, timeZone)}</span>
+        </a>
+      ))}
+    </div>
   );
 }
 

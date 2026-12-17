@@ -1,5 +1,6 @@
 import { daysUntil } from "./format";
-import type { DocKind, DocSummary } from "./types";
+import type { DocKind, DocSummary, Shown } from "./types";
+import { withDocRoute, withNext, withShown } from "./urlState";
 
 /** The kinds, in the order the buttons show them. */
 export const DOC_KINDS: readonly DocKind[] = ["roadmap", "takeaway"];
@@ -98,7 +99,69 @@ export function orderedDocs(docs: readonly DocSummary[] | undefined): DocSummary
   return DOC_KINDS.flatMap((k) => docs?.find((d) => d.kind === k) ?? []);
 }
 
+/** Whether a node carries a page of `kind` (the flags need Spokes 0.44.0+; missing is none). */
+export function hasDoc(
+  node: { has_roadmap?: boolean; has_takeaway?: boolean } | null | undefined,
+  kind: DocKind,
+): boolean {
+  if (!node) return false;
+  return (kind === "roadmap" ? node.has_roadmap : node.has_takeaway) === true;
+}
+
+/** The tooltip and accessible name of the at-a-glance indicator. */
+export function docIndicatorLabel(kind: DocKind): string {
+  return `Has a ${kind} page`;
+}
+
+/** The Roadmap or Takeaway view of a node, carrying the Show switches (newest when no version). */
+export function docViewUrl(
+  server: string,
+  id: number,
+  kind: DocKind,
+  version: number | null = null,
+  show?: Shown,
+  next?: boolean,
+): string {
+  const q = new URLSearchParams({ server });
+  withDocRoute(q, { node: id, kind, version });
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
+  return `/?${q.toString()}`;
+}
+
+/** What the open view does when a poll reports the server's newest version of its page. */
+export type LiveAction =
+  { action: "keep" } | { action: "swap"; version: number } | { action: "newer"; version: number };
+
+/**
+ * Following the newest page (`pinned` null) swaps to a version that is not the one shown;
+ * pinned to an older one stays put and only offers a link to the newer one.
+ */
+export function liveDecision(
+  pinned: number | null,
+  shown: number | null,
+  current: number,
+): LiveAction {
+  if (pinned !== null) {
+    return current > pinned ? { action: "newer", version: current } : { action: "keep" };
+  }
+  return shown === current ? { action: "keep" } : { action: "swap", version: current };
+}
+
 /** `Roadmap nudges: on` / `off`, or null when the server is too old to say. */
 export function nudgeText(info: { encourage_documents: boolean } | null): string | null {
   return info ? `Roadmap nudges: ${info.encourage_documents ? "on" : "off"}` : null;
+}
+
+/** The hover/focus explanation of the nudges setting. */
+export function nudgeHelp(on: boolean): string {
+  const setting =
+    "It's a server setting (SPOKES_ENCOURAGE_DOCS in the spokes stack's .env; " +
+    (on ? "0 turns the reminders off" : "1 turns the reminders on") +
+    "). Pages work either way.";
+  return on
+    ? "Roadmap nudges are on: agents using this Spokes server are reminded to attach a roadmap page to epics and larger projects, and a takeaway page to finished spikes. " +
+        setting
+    : "Roadmap nudges are off: agents using this Spokes server are not reminded to attach a roadmap page to epics and larger projects, or a takeaway page to finished spikes. " +
+        setting;
 }

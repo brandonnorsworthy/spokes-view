@@ -1,4 +1,4 @@
-/* ---- document viewer and the buttons that open it ---- */
+/* ---- roadmap and takeaway views, their buttons, indicators and the nudges tooltip ---- */
 .dp-docs {
   display: flex;
   flex-wrap: wrap;
@@ -19,6 +19,8 @@
   color: var(--text);
   font: inherit;
   text-align: left;
+  text-decoration: none;
+  box-sizing: border-box;
   cursor: pointer;
 }
 .doc-btn:hover {
@@ -35,31 +37,24 @@
   font-size: var(--fs-xs);
 }
 
-.doc-viewer {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
+/* the view inside the shell: a header, then the sealed page filling the rest */
+.doc-view {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  background: var(--bg);
-  color: var(--text);
+  min-height: 0;
+  min-width: 0;
 }
 .doc-head {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
   background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
-.doc-titleline {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
 .doc-title {
   display: flex;
-  flex: 1;
   align-items: baseline;
   gap: var(--sp-2);
   min-width: 0;
@@ -80,10 +75,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.doc-close {
+.doc-id {
   flex: none;
-  min-width: 44px;
-  min-height: 44px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
 }
 .doc-meta {
   display: flex;
@@ -96,7 +92,7 @@
   font-weight: 700;
 }
 .doc-picker {
-  min-height: 36px;
+  min-height: 32px;
   max-width: 100%;
   padding: 0 var(--sp-2);
   background: var(--bg-3);
@@ -117,19 +113,225 @@
 .doc-badge::before {
   content: "\26A0\FE0E  ";
 }
+.doc-newer {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-ctl);
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.doc-newer:hover {
+  background: var(--bg-hover);
+}
 .doc-status {
   color: var(--muted);
 }
 .doc-frame {
-  flex: 1;
+  flex: 1 1 auto;
   width: 100%;
   min-height: 0;
   border: 0;
+  background: #fff;
+}
+
+/* ---- at-a-glance indicators: a route for a roadmap page, a lightbulb for a takeaway page ---- */
+.doc-ind-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.doc-ind-roadmap {
+  color: var(--accent);
+}
+.doc-ind-takeaway {
+  color: var(--in-progress);
+}
+.doc-ind {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  vertical-align: -2px;
+  margin-left: 4px;
+}
+.doc-ind-link {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-ctl);
+  text-decoration: none;
+}
+.doc-ind-link:hover {
+  background: var(--bg-hover);
+}
+.doc-ind-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.find-docs {
+  margin-left: 4px;
+}
+/* kanban card: the links sit in the card's top right corner, outside its button */
+.card-host {
+  position: relative;
+}
+.card-host .card-docs {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+.card-host.docs-1 .card-title,
+.card-host.docs-1 .card-path {
+  padding-right: 30px;
+}
+.card-host.docs-2 .card-title,
+.card-host.docs-2 .card-path {
+  padding-right: 62px;
+}
+/* backlog row: after the row's button */
+.backlog .row .row-docs {
+  margin-right: 2px;
+}
+/* tracked tile: left of the arrow, top right */
+.tracked-tile {
+  position: relative;
+}
+.tracked-tile .tile-docs {
+  position: absolute;
+  top: var(--sp-3);
+  right: 2.6rem;
+}
+.tracked-tile .tracked-head {
+  padding-right: 2.2rem;
+}
+.tracked-tile:has(.doc-ind-roadmap):has(.doc-ind-takeaway) .tracked-head {
+  padding-right: 4.4rem;
+}
+/* on the tree: icons drawn beside the label */
+.doc-glyph {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.doc-glyph-roadmap {
+  color: var(--accent);
+}
+.doc-glyph-takeaway {
+  color: var(--in-progress);
+}
+
+/* ---- the left menu's focus line ---- */
+.side-focus {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0 0 var(--sp-1);
+  padding: 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.side-focus-label {
+  flex: none;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.side-focus .mono {
+  flex: none;
+  color: var(--text);
+}
+.side-focus-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell-brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+/* ---- the nudges setting beside the Updated timer ---- */
+.side-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-2);
 }
 .side-nudge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
   margin: 0;
   padding: 0 var(--sp-1);
+  background: none;
+  border: 0;
+  border-radius: var(--r-ctl);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
+  cursor: help;
+}
+.side-nudge:hover,
+.side-nudge[aria-expanded="true"] {
+  color: var(--text);
+}
+.side-nudge:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.side-nudge-i {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+  font-style: italic;
+  line-height: 1;
+}
+.nudge-tip {
+  position: fixed;
+  z-index: 300;
+  box-sizing: border-box;
+  width: min(20rem, calc(100vw - 16px));
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-3);
+  border: 1px solid var(--rim);
+  border-radius: var(--r-ctl);
+  box-shadow: var(--lift);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+@media (max-width: 760px) {
+  .doc-head {
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .doc-name {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .doc-title {
+    flex-wrap: wrap;
+  }
+  .side-nudge {
+    min-height: 32px;
+  }
 }

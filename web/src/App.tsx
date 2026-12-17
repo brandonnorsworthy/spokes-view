@@ -19,32 +19,30 @@ import {
   type TreeQuery,
 } from "./api";
 import { areaOf, areaSlots } from "./areas";
-import { openDoc } from "./docRoute";
-import { orderedDocs, summaryLine } from "./docs";
 import { DetailPanel, type DetailState } from "./DetailPanel";
 import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
 import { Graph, type Glow, type MenuVia } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
-import { trackedUrl } from "./tracked";
 import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
-import { copyActions, NodeActions } from "./NodeActions";
+import { copyActions, docActions, NodeActions } from "./NodeActions";
 import { nextOnlyKeep } from "./nextOnly";
 import { initialView, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
 import { togglesForHit } from "./searchQuery";
 import {
-  docFrom,
+  FOCUS_PARAM,
+  focusParamFrom,
   isolateFrom,
   NODE_PARAM,
   nodeFrom,
   replaceQuery,
-  treeUrl,
   withIsolate,
 } from "./urlState";
+import { focusLinks } from "./viewFocus";
 import { Shell, useIsPhone } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -227,8 +225,8 @@ export function App(): ReactElement {
   const [found, setFound] = useState<{ id: number; key: number } | null>(null);
   const [glowing, setGlowing] = useState(false);
   /** The node the tree is laid out from (`isolate=<id>`), or null for the whole tree. */
-  const [isolated, setIsolated] = useState<number | null>(() =>
-    isolateFrom(window.location.search),
+  const [isolated, setIsolated] = useState<number | null>(
+    () => isolateFrom(window.location.search) ?? focusParamFrom(window.location.search),
   );
 
   // The latest values, for async work that outlives a render.
@@ -511,9 +509,13 @@ export function App(): ReactElement {
     setFitKey((k) => k + 1);
   }, []);
 
-  // Keep `isolate=` in step with the state, so a reload keeps it.
+  // Keep `isolate=` in step with the state, so a reload keeps it. The isolated node is the
+  // focus every view link carries, so a cold `focus=` link is folded into it.
   useEffect(() => {
-    replaceQuery((p) => withIsolate(p, isolated));
+    replaceQuery((p) => {
+      withIsolate(p, isolated);
+      p.delete(FOCUS_PARAM);
+    });
   }, [isolated]);
 
   // Once the tree is ready, make sure the isolated node's children are loaded and open, and
@@ -625,8 +627,7 @@ export function App(): ReactElement {
     const id = pendingNode.current;
     if (id === null || !server || tree.kind !== "ready") return;
     pendingNode.current = null;
-    // An open page (`doc=`) is named by `node`, so it stays while that is in the URL.
-    if (docFrom(window.location.search) === null) replaceQuery((p) => p.delete(NODE_PARAM));
+    replaceQuery((p) => p.delete(NODE_PARAM));
     void jump(id);
   }, [server, tree.kind, jump]);
 
@@ -1154,12 +1155,10 @@ export function App(): ReactElement {
         panel={panel}
         sidebar={{
           view: "tree",
-          links: {
-            tree: server ? treeUrl(server, shown, nextOnly) : "/",
-            backlog: server ? backlogUrl(server, ROOT_ID, shown, undefined, nextOnly) : "/",
-            kanban: server ? kanbanUrl(server, ROOT_ID, undefined, shown, nextOnly) : null,
-            tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
-          },
+          // The isolated node is the focus: every view link keeps it, and leaving the isolation
+          // (Exit, Esc) clears it.
+          links: focusLinks(server, isolated, isoNode, shown, nextOnly),
+          focus: isolated === null ? null : { id: isolated, title: isoNode?.title ?? null },
           find: (
             // Find jumps in the live tree: it rests while a replay is showing.
             <div style={{ display: "contents" }} inert={replay !== null}>
@@ -1289,15 +1288,7 @@ export function App(): ReactElement {
                   },
                 ]
               : []),
-            // Pages are known only for the node whose details are loaded.
-            ...(detail?.id === menuNode.id
-              ? orderedDocs(detail.data?.documents).map((d) => ({
-                  label: `View ${d.kind}`,
-                  hint: summaryLine(d, detail.data?.time_zone ?? "UTC"),
-                  icon: "details" as const,
-                  onPick: () => openDoc(menuNode.id, d.kind),
-                }))
-              : []),
+            ...(server ? docActions(server, menuNode) : []),
             ...(server ? copyActions(server, menuNode) : []),
           ]}
         />

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   ageText,
   changesText,
+  docIndicatorLabel,
   docSrc,
+  docViewUrl,
+  hasDoc,
+  liveDecision,
+  nudgeHelp,
   nudgeText,
   orderedDocs,
   staleBadge,
@@ -57,5 +62,47 @@ describe("document status", () => {
     expect(nudgeText({ encourage_documents: true })).toBe("Roadmap nudges: on");
     expect(nudgeText({ encourage_documents: false })).toBe("Roadmap nudges: off");
     expect(nudgeText(null)).toBeNull();
+  });
+});
+
+describe("page indicators", () => {
+  it("knows which pages a node has, and treats a missing flag as none", () => {
+    expect(hasDoc({ has_roadmap: true }, "roadmap")).toBe(true);
+    expect(hasDoc({ has_roadmap: true }, "takeaway")).toBe(false);
+    expect(hasDoc({ has_takeaway: true }, "takeaway")).toBe(true);
+    expect(hasDoc({}, "roadmap")).toBe(false);
+    expect(hasDoc(undefined, "roadmap")).toBe(false);
+  });
+  it("words the tooltip and links the view", () => {
+    expect(docIndicatorLabel("roadmap")).toBe("Has a roadmap page");
+    expect(docIndicatorLabel("takeaway")).toBe("Has a takeaway page");
+    expect(docViewUrl("Dev", 2104, "roadmap")).toBe("/?server=Dev&roadmap=2104");
+    expect(docViewUrl("Dev", 2104, "takeaway", 2, { done: true, dropped: false }, true)).toBe(
+      "/?server=Dev&takeaway=2104&v=2&done=1&next=1",
+    );
+  });
+});
+
+describe("live update", () => {
+  it("follows the newest page: swaps when another version is newest, else keeps", () => {
+    expect(liveDecision(null, 2, 3)).toEqual({ action: "swap", version: 3 });
+    expect(liveDecision(null, 3, 3)).toEqual({ action: "keep" });
+    expect(liveDecision(null, null, 3)).toEqual({ action: "swap", version: 3 });
+  });
+  it("never moves a pinned view, only offers the newer version", () => {
+    expect(liveDecision(2, 2, 3)).toEqual({ action: "newer", version: 3 });
+    expect(liveDecision(3, 3, 3)).toEqual({ action: "keep" });
+    expect(liveDecision(1, 1, 1)).toEqual({ action: "keep" });
+  });
+});
+
+describe("nudges tooltip", () => {
+  it("explains both states and names the server setting", () => {
+    expect(nudgeHelp(true)).toContain("Roadmap nudges are on");
+    expect(nudgeHelp(true)).toContain("SPOKES_ENCOURAGE_DOCS");
+    expect(nudgeHelp(true)).toContain("0 turns the reminders off");
+    expect(nudgeHelp(false)).toContain("Roadmap nudges are off");
+    expect(nudgeHelp(false)).toContain("1 turns the reminders on");
+    expect(nudgeHelp(false)).toContain("Pages work either way");
   });
 });
