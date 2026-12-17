@@ -10,10 +10,16 @@
 //! - `GET /api/servers/{name}/tracked`: the nodes marked tracked through MCP, with their
 //!   progress (Spokes 0.15.0+).
 //! - `GET /api/servers/{name}/search?q=&limit=&offset=&match=&include_closed=&include_dropped=&scope=`: fuzzy search (Spokes 0.5.0+).
+//! - `GET /api/servers/{name}/nodes/{id}/documents/{kind}`: the versions of a node's `roadmap`
+//!   or `takeaway` page (Spokes 0.43.0+).
+//! - `GET /api/servers/{name}/nodes/{id}/documents/{kind}/{version}`: one version (`latest` or
+//!   a whole number from 1) with its HTML; the page itself is shown through `/doc/...` (`doc.rs`).
+//! - `GET /api/servers/{name}/info`: the server's settings, e.g. whether document nudges are on
+//!   (Spokes 0.43.0+).
 //!
 //! Errors are `{"error": "...", "code": "..."}` with `code` one of `bad_request`,
 //! `unknown_server`, `not_found`, `unreachable`, `too_old`, `history_unsupported`, `tracked_unsupported`,
-//! `search_unsupported`, `upstream_error`.
+//! `search_unsupported`, `documents_unsupported`, `upstream_error`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -51,7 +57,11 @@ impl AppState {
         })
     }
 
-    fn server(&self, name: &str) -> Result<&Server, ApiError> {
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
+
+    pub fn server(&self, name: &str) -> Result<&Server, ApiError> {
         self.servers
             .iter()
             .find(|s| s.name.eq_ignore_ascii_case(name))
@@ -73,6 +83,15 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{name}/history", get(history))
         .route("/servers/{name}/tracked", get(tracked))
         .route("/servers/{name}/search", get(search))
+        .route("/servers/{name}/info", get(info))
+        .route(
+            "/servers/{name}/nodes/{id}/documents/{kind}",
+            get(doc_versions),
+        )
+        .route(
+            "/servers/{name}/nodes/{id}/documents/{kind}/{version}",
+            get(doc_version),
+        )
         .fallback(|| async { not_found() })
         .method_not_allowed_fallback(|| async {
             ApiError::new(
@@ -104,6 +123,14 @@ impl ApiError {
             code,
             message: message.into(),
         }
+    }
+
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     fn bad(message: impl Into<String>) -> ApiError {
@@ -599,6 +626,111 @@ async fn search(
         ),
         e => upstream_error(server, e, &what),
     })
+}
+
+/// Shown when a Spokes server has no documents API.
+const DOCUMENTS_UNSUPPORTED: &str = "this Spokes server is older than 0.43.0 and has no documents";
+
+/// `roadmap` or `takeaway`.
+pub fn parse_kind(value: &str) -> Result<&'static str, ApiError> {
+    match value {
+        "roadmap" => Ok("roadmap"),
+        "takeaway" => Ok("takeaway"),
+        _ => Err(ApiError::bad("kind must be roadmap or takeaway")),
+    }
+}
+
+/// `latest` or a whole number from 1, as the text to put in the Spokes path.
+pub fn parse_doc_version(value: &str) -> Result<String, ApiError> {
+    if value == "latest" {
+        return Ok("latest".into());
+    }
+    value
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| value.parse::<i64>().ok())
+        .flatten()
+        .filter(|n| (1..=MAX_ID).contains(n))
+        .map(|n| n.to_string())
+        .ok_or_else(|| ApiError::bad("version must be latest or a whole number from 1"))
+}
+
+/// The error for a path Spokes does not serve, if that is what happened.
+pub fn documents_error(server: &Server, e: UpstreamError, what: &str) -> ApiError {
+    match e {
+        UpstreamError::NotFound(msg) if upstream::is_missing_endpoint(&msg) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "documents_unsupported",
+            DOCUMENTS_UNSUPPORTED,
+        ),
+        e => upstream_error(server, e, what),
+    }
+}
+
+async fn doc_versions(
+    State(state): State<AppState>,
+    Path((name, id, kind)): Path<(String, String, String)>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    let id = parse_id(&id, "id")?;
+    let kind = parse_kind(&kind)?;
+    params(query, &[])?;
+    upstream::get(
+        &state.client,
+        server,
+        &format!("/api/nodes/{id}/documents/{kind}"),
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| documents_error(server, e, &format!("a {kind} on SPOKE-{id}")))
+}
+
+async fn doc_version(
+    State(state): State<AppState>,
+    Path((name, id, kind, version)): Path<(String, String, String, String)>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    let id = parse_id(&id, "id")?;
+    let kind = parse_kind(&kind)?;
+    let version = parse_doc_version(&version)?;
+    params(query, &[])?;
+    upstream::get(
+        &state.client,
+        server,
+        &format!("/api/nodes/{id}/documents/{kind}/{version}"),
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| documents_error(server, e, &format!("that {kind} on SPOKE-{id}")))
+}
+
+/// The server's settings (`/api/info`). Takes no parameters.
+async fn info(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    params(query, &[])?;
+    upstream::get(
+        &state.client,
+        server,
+        "/api/info",
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| documents_error(server, e, "the server info"))
 }
 
 #[cfg(test)]

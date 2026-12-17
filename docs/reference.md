@@ -46,6 +46,8 @@ browser --(page, /api/servers/{name}/...)--> spokes-view --(GET /api/tree, /api/
 | `GET /api/servers/{name}/nodes/{id}?include_closed=&include_dropped=` | Spokes' `/api/nodes/{id}`, the same way |
 | `GET /api/servers/{name}/history?root=` | Spokes' `/api/history` (0.4.0+, the events behind the replay) for the subtree at `root` (default: the whole tree), the same way. A Spokes older than 0.4.0 gives `history_unsupported` |
 | `GET /api/servers/{name}/search?q=&limit=&offset=&match=&include_closed=&include_dropped=&scope=` | Spokes' `/api/search` (0.5.0+, its `search` tool's ranked matches with breadcrumb ids), the same way. `q` is trimmed, 1 to 200 characters with a letter or digit, and sent upstream percent-encoded; `limit` is 1 to 50; `offset` is a whole number 0 to 10000 (Spokes 0.14.0+) and `match` is `best`, `any` or `all`, any case (Spokes 0.13.0+); both are forwarded only when sent, so an older Spokes still works for plain searches. A Spokes older than 0.5.0 gives `search_unsupported` |
+| `GET /api/servers/{name}/nodes/{id}/documents/{kind}` and `.../{kind}/{version}` | Spokes' document versions and one version with its HTML (0.43.0+), the same way; `kind` is `roadmap` or `takeaway`, `version` is `latest` or a whole number from 1. The page itself is served alone by `GET /doc/{name}/{id}/{kind}/{version}` under a sandboxing policy (no network, no storage, frameable only by this app) and the viewer frames it with `sandbox="allow-scripts"` |
+| `GET /api/servers/{name}/info` | Spokes' `/api/info` (0.43.0+: whether document nudges are on), the same way |
 
 Every parameter is checked before anything goes upstream: `root` (the history route takes only `root`) and `id` are `SPOKE-12` or `12`, `depth` is 0 to 10, `include_closed` and `include_dropped` are `true`/`false`/`1`/`0` (`include_dropped` is forwarded only when sent; the page always sends both: `include_closed` is its "Show done" box, `include_dropped` its "Show dropped" box), unknown or repeated parameters are refused, server names match the configured list (case-insensitive). Upstream calls use a 3 s connect and 15 s total timeout and never follow redirects. Errors are `{"error": "...", "code": "..."}`:
 
@@ -57,6 +59,7 @@ Every parameter is checked before anything goes upstream: `root` (the history ro
 | `unreachable` | 502 | No connection, or a timeout |
 | `too_old` | 502 | `/health` answers but `/api` does not: "this Spokes server is older than 0.2.0 and has no read API" |
 | `history_unsupported` | 502 | The history route only: Spokes answered "no such endpoint", so it is older than 0.4.0 |
+| `documents_unsupported` | 502 | The documents and info routes: Spokes answered "no such endpoint", so it is older than 0.43.0 |
 | `search_unsupported` | 502 | The search route only: Spokes answered "no such endpoint", so it is older than 0.5.0 |
 | `upstream_error` | 502 | Anything else (a 403 from the server's `SPOKES_ALLOWED_HOSTS`, a 500, ...) |
 

@@ -1,5 +1,5 @@
 import { NODE_TYPES, REFINEMENTS } from "./format";
-import type { NodeType, Refinement, Shown } from "./types";
+import type { DocKind, NodeType, Refinement, Shown } from "./types";
 
 /** What the backlog's filters ask for (the same shape as `RowFilter` in backlog.ts). */
 export interface UrlFilter {
@@ -104,6 +104,42 @@ export function nodeTreeUrl(server: string, id: number): string {
 /** The tree page on `server`, centred on node `id` and laid out from it alone (isolated). */
 export function isolateUrl(server: string, id: number): string {
   return `${nodeTreeUrl(server, id)}&${ISOLATE_PARAM}=${String(id)}`;
+}
+
+/** URL parameters for an open document page: `doc=<kind>` and optionally `docv=<version>`. */
+export const DOC_PARAM = "doc";
+export const DOC_VERSION_PARAM = "docv";
+
+/** The document asked for in a query string (with the node from `node`), or null. */
+export interface DocRoute {
+  node: number;
+  kind: DocKind;
+  /** Null: the newest version. */
+  version: number | null;
+}
+
+/** The open document from `?node=<id>&doc=<kind>[&docv=<n>]`; null when absent or invalid. */
+export function docFrom(search: string): DocRoute | null {
+  const q = new URLSearchParams(search);
+  const kind = q.get(DOC_PARAM);
+  const node = nodeFrom(search);
+  if (node === null || (kind !== "roadmap" && kind !== "takeaway")) return null;
+  const raw = q.get(DOC_VERSION_PARAM);
+  const v = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+  return { node, kind, version: v !== null && v >= 1 && Number.isSafeInteger(v) ? v : null };
+}
+
+/** Writes an open document into `params` (`node`, `doc`, `docv`); null removes `doc` and `docv`. */
+export function withDoc(params: URLSearchParams, doc: DocRoute | null): void {
+  if (doc === null) {
+    params.delete(DOC_PARAM);
+    params.delete(DOC_VERSION_PARAM);
+    return;
+  }
+  params.set(NODE_PARAM, String(doc.node));
+  params.set(DOC_PARAM, doc.kind);
+  if (doc.version !== null) params.set(DOC_VERSION_PARAM, String(doc.version));
+  else params.delete(DOC_VERSION_PARAM);
 }
 
 /** Rewrites the current URL's query in place (no history entry). */

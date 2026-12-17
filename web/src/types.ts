@@ -82,7 +82,56 @@ export interface SpokeEvent {
   detail: string | null;
 }
 
+/** The kinds of page a node can carry (Spokes 0.43.0+). */
+export type DocKind = "roadmap" | "takeaway";
+
+/** One version of a page, without its HTML. */
+export interface DocVersion {
+  version: number;
+  title: string;
+  bytes: number;
+  /** UTC instant it was attached. */
+  created_at: string;
+  agent: string | null;
+}
+
+/** A node's current page of one kind, as `/api/nodes/{id}` lists it. */
+export interface DocSummary extends DocVersion {
+  kind: DocKind;
+  /** How many versions exist. */
+  versions: number;
+  /** Changes on the node or beneath it since this version was attached. */
+  changes_since: number;
+}
+
+/** `/api/nodes/{id}/documents/{kind}`: every version, newest first. */
+export interface DocVersionsResponse extends Meta {
+  node: number;
+  kind: DocKind;
+  versions: DocVersion[];
+}
+
+/** `/api/nodes/{id}/documents/{kind}/{version}`: one version. `version` here is the server's. */
+export interface DocResponse extends Meta {
+  node: number;
+  node_title: string;
+  kind: DocKind;
+  document: DocVersion;
+  current_version: number;
+  changes_since: number;
+  html: string;
+}
+
+/** `/api/info` (Spokes 0.43.0+). */
+export interface InfoResponse extends Meta {
+  schema: number;
+  encourage_documents: boolean;
+  max_document_bytes: number;
+}
+
 export interface NodeResponse extends Meta {
+  /** Absent on a Spokes older than 0.43.0. */
+  documents?: DocSummary[];
   path: Crumb[];
   node: ViewNode & { notes: string | null; source?: string | null };
   events: SpokeEvent[];
@@ -164,6 +213,7 @@ export type ErrorCode =
   | "history_unsupported"
   | "search_unsupported"
   | "tracked_unsupported"
+  | "documents_unsupported"
   | "upstream_error"
   | "network";
 
