@@ -13,7 +13,6 @@ import { Icon } from "./Icon";
 import { PANEL_DEFAULT, PANEL_MIN, PANEL_STEP, usePanelWidth, type PanelWidth } from "./panelWidth";
 import {
   AreaItem,
-  FocusLine,
   ServerControls,
   ShowSwitches,
   Sidebar,
@@ -144,7 +143,6 @@ function SheetSections({
   return (
     <>
       {options}
-      <FocusLine focus={sidebar.focus} />
       {sidebar.areas.length > 0 && (
         <section className="side-section" aria-labelledby="sheet-areas">
           <h3 id="sheet-areas" className="side-heading">

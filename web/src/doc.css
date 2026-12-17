@@ -229,39 +229,6 @@
   color: var(--in-progress);
 }
 
-/* ---- the left menu's focus line ---- */
-.side-focus {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  min-width: 0;
-  margin: 0 0 var(--sp-1);
-  padding: 0 var(--sp-3);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-.side-focus-label {
-  flex: none;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.side-focus .mono {
-  flex: none;
-  color: var(--text);
-}
-.side-focus-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shell-brand {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-
 /* ---- the nudges setting beside the Updated timer ---- */
 .side-status {
   display: flex;

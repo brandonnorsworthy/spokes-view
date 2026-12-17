@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from "react";
-import { spokeId } from "./format";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { NudgeLine } from "./Nudge";
@@ -40,7 +39,7 @@ export interface RefreshControl {
 export interface SidebarProps {
   view: ViewName;
   links: ViewLinkSet;
-  /** The focused node, or null for the whole tree. */
+  /** The focused node, or null for the whole tree (the page header names it; not drawn here). */
   focus?: FocusLabel | null;
   /** The find box (a `FindBox`). */
   find: ReactNode;
@@ -78,25 +77,6 @@ export function visibleViews(
     (v) =>
       (v.view !== "roadmap" || links.roadmap !== null || current === "roadmap") &&
       (v.view !== "takeaway" || links.takeaway !== null || current === "takeaway"),
-  );
-}
-
-/** The focused node, as a line above the views: every view link carries it. */
-export function FocusLine({
-  focus,
-}: {
-  focus: FocusLabel | null | undefined;
-}): ReactElement | null {
-  if (!focus) return null;
-  return (
-    <p
-      className="side-focus"
-      title={focus.title ? `${spokeId(focus.id)} ${focus.title}` : undefined}
-    >
-      <span className="side-focus-label">Focus</span>
-      <span className="mono">{spokeId(focus.id)}</span>
-      {focus.title && <span className="side-focus-title">{focus.title}</span>}
-    </p>
   );
 }
 
@@ -232,7 +212,6 @@ export function ServerControls({
 export function Sidebar({
   view,
   links,
-  focus,
   find,
   areas,
   shown,
@@ -259,7 +238,6 @@ export function Sidebar({
         <h2 id="side-views" className="side-heading">
           Views
         </h2>
-        <FocusLine focus={focus} />
         {visibleViews(links, view).map(({ view: v, label }) => {
           const href = links[v];
           if (href === null) {
