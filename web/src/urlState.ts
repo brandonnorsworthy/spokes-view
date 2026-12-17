@@ -106,11 +106,15 @@ export function isolateUrl(server: string, id: number): string {
   return `${nodeTreeUrl(server, id)}&${ISOLATE_PARAM}=${String(id)}`;
 }
 
-/** URL parameters for an open document page: `doc=<kind>` and optionally `docv=<version>`. */
-export const DOC_PARAM = "doc";
-export const DOC_VERSION_PARAM = "docv";
+/** URL parameter that names the node whose roadmap or takeaway page the view shows. */
+export const ROADMAP_PARAM = "roadmap";
+export const TAKEAWAY_PARAM = "takeaway";
+/** URL parameter for an older version of that page (the newest when absent). */
+export const DOC_VERSION_PARAM = "v";
+/** URL parameter that carries the focused node on pages with no scope of their own (Tracked). */
+export const FOCUS_PARAM = "focus";
 
-/** The document asked for in a query string (with the node from `node`), or null. */
+/** The page the Roadmap or Takeaway view shows: `?roadmap=<id>[&v=<n>]` or `?takeaway=<id>`. */
 export interface DocRoute {
   node: number;
   kind: DocKind;
@@ -118,28 +122,82 @@ export interface DocRoute {
   version: number | null;
 }
 
-/** The open document from `?node=<id>&doc=<kind>[&docv=<n>]`; null when absent or invalid. */
-export function docFrom(search: string): DocRoute | null {
-  const q = new URLSearchParams(search);
-  const kind = q.get(DOC_PARAM);
-  const node = nodeFrom(search);
-  if (node === null || (kind !== "roadmap" && kind !== "takeaway")) return null;
-  const raw = q.get(DOC_VERSION_PARAM);
-  const v = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
-  return { node, kind, version: v !== null && v >= 1 && Number.isSafeInteger(v) ? v : null };
+const KIND_PARAM: Record<DocKind, string> = { roadmap: ROADMAP_PARAM, takeaway: TAKEAWAY_PARAM };
+
+/** A node id (`12` or `SPOKE-12`) from a parameter value; null when absent or not above `min`. */
+function idParam(raw: string | null, min = 1): number | null {
+  if (raw === null) return null;
+  const id = Number(raw.replace(/^SPOKE-/i, ""));
+  return Number.isInteger(id) && id >= min ? id : null;
 }
 
-/** Writes an open document into `params` (`node`, `doc`, `docv`); null removes `doc` and `docv`. */
-export function withDoc(params: URLSearchParams, doc: DocRoute | null): void {
-  if (doc === null) {
-    params.delete(DOC_PARAM);
-    params.delete(DOC_VERSION_PARAM);
-    return;
+/** A version number from `v=`: a whole number from 1, else null (the newest). */
+function versionParam(raw: string | null): number | null {
+  const v = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+  return v !== null && v >= 1 && Number.isSafeInteger(v) ? v : null;
+}
+
+/** The open Roadmap or Takeaway view from a query string; null when it is some other page. */
+export function docRouteFrom(search: string): DocRoute | null {
+  const q = new URLSearchParams(search);
+  for (const kind of ["roadmap", "takeaway"] as const) {
+    const node = idParam(q.get(KIND_PARAM[kind]));
+    if (node !== null) return { node, kind, version: versionParam(q.get(DOC_VERSION_PARAM)) };
   }
-  params.set(NODE_PARAM, String(doc.node));
-  params.set(DOC_PARAM, doc.kind);
-  if (doc.version !== null) params.set(DOC_VERSION_PARAM, String(doc.version));
-  else params.delete(DOC_VERSION_PARAM);
+  return null;
+}
+
+/** Writes a Roadmap/Takeaway view into `params`; null removes every parameter of it. */
+export function withDocRoute(params: URLSearchParams, route: DocRoute | null): void {
+  params.delete(ROADMAP_PARAM);
+  params.delete(TAKEAWAY_PARAM);
+  params.delete(DOC_VERSION_PARAM);
+  if (route === null) return;
+  params.set(KIND_PARAM[route.kind], String(route.node));
+  if (route.version !== null) params.set(DOC_VERSION_PARAM, String(route.version));
+}
+
+/** The focus carried in `focus=<id>`, null when absent or the root. */
+export function focusParamFrom(search: string): number | null {
+  return idParam(new URLSearchParams(search).get(FOCUS_PARAM), 2);
+}
+
+/** Writes `id` into `params` as `focus=<id>`, removed when null or the root. */
+export function withFocus(params: URLSearchParams, id: number | null): void {
+  if (id !== null && id > 1) params.set(FOCUS_PARAM, String(id));
+  else params.delete(FOCUS_PARAM);
+}
+
+/** The tree page isolated on `id` (the whole tree for null), carrying the Show switches. */
+export function focusTreeUrl(
+  server: string,
+  id: number | null,
+  show?: Shown,
+  next?: boolean,
+): string {
+  const q = new URLSearchParams({ server });
+  if (show) withShown(q, show);
+  if (next) withNext(q, next);
+  withIsolate(q, id);
+  return `/?${q.toString()}`;
+}
+
+/**
+ * Where a 0.18.0 link (`?node=<id>&doc=<kind>[&docv=<n>]`) now lives: the Roadmap or Takeaway
+ * view (`?roadmap=<id>[&v=<n>]`), keeping the server and the other switches. Null when the
+ * query is not such a link.
+ */
+export function legacyDocRedirect(search: string): string | null {
+  const q = new URLSearchParams(search);
+  const kind = q.get("doc");
+  const node = nodeFrom(search);
+  if (node === null || (kind !== "roadmap" && kind !== "takeaway")) return null;
+  const version = versionParam(q.get("docv"));
+  q.delete(NODE_PARAM);
+  q.delete("doc");
+  q.delete("docv");
+  withDocRoute(q, { node, kind, version });
+  return `?${q.toString()}`;
 }
 
 /** Rewrites the current URL's query in place (no history entry). */

@@ -10,7 +10,6 @@ import {
 } from "react";
 import { branchProgress, DetailPanel } from "./DetailPanel";
 import { FindBox } from "./FindBox";
-import { backlogUrl } from "./backlog";
 import { clock, isEpic, markers, spokeId, typeOf } from "./format";
 import {
   buildBoard,
@@ -26,9 +25,9 @@ import {
   withCollapsed,
   withGrouping,
 } from "./kanban";
-import { trackedUrl } from "./tracked";
 import { nextOnlyKeep } from "./nextOnly";
 import type { MenuVia } from "./Graph";
+import { DocIndicators, docKindsOf } from "./DocIndicators";
 import { Icon } from "./Icon";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
 import { revealNode } from "./reveal";
@@ -40,6 +39,7 @@ import { ROOT_ID } from "./treeStore";
 import type { SearchHit, Shown, TreeResponse, ViewNode } from "./types";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
+import { focusLinks } from "./viewFocus";
 
 interface Props {
   server: string | null;
@@ -187,7 +187,9 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   const menuNode = menu ? nodesById.get(menu.id) : undefined;
   const total = board.reduce((sum, c) => sum + c.cards.length, 0);
   const today = data?.today ?? "";
-  const treeHref = server ? treeUrl(server, shown, nextOnly) : "/";
+  // One node is in focus across the views: this board's root (the whole tree when it is the root).
+  const links = focusLinks(server, rootId, rootNode, shown, nextOnly);
+  const treeHref = links.tree;
 
   useEffect(() => {
     const title = rootNode ? `${rootNode.title} · Kanban` : "Kanban";
@@ -197,12 +199,10 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   // A node not on this board opens on the tree, which loads the branches down to it.
   const showOnTree = useCallback(
     (id: number, show: Shown) => {
-      const href = server
-        ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}`
-        : treeHref;
+      const href = server ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}` : "/";
       window.location.assign(href);
     },
-    [server, nextOnly, treeHref],
+    [server, nextOnly],
   );
   // A pick stays on the board: show the card (its column, unfolded, paged in), glow it and
   // open its details. A node that isn't on this board opens on the tree.
@@ -272,6 +272,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
           {board.map((col) => (
             <BoardColumn
               key={col.key}
+              server={server}
               col={col}
               group={group}
               today={today}
@@ -317,11 +318,10 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       sidebar={{
         view: "kanban",
         links: {
-          tree: treeHref,
-          backlog: server ? backlogUrl(server, rootId, shown, undefined, nextOnly) : "/",
+          ...links,
           kanban: server ? kanbanUrl(server, rootId, group, shown, nextOnly) : null,
-          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
         },
+        focus: rootId > 1 ? { id: rootId, title: rootNode?.title ?? null } : null,
         find: (
           <FindBox
             server={server}
@@ -447,6 +447,7 @@ function ColumnTabs({
 }
 
 function BoardColumn({
+  server,
   col,
   group,
   today,
@@ -460,6 +461,7 @@ function BoardColumn({
   onShowMore,
   onMenu,
 }: {
+  server: string | null;
   col: Column;
   group: Grouping;
   today: string;
@@ -532,6 +534,7 @@ function BoardColumn({
           {col.cards.slice(0, limit).map((c) => (
             <li key={c.node.id}>
               <KanbanCard
+                server={server}
                 card={c}
                 today={today}
                 kids={kidsOf.get(c.node.id) ?? []}
@@ -553,6 +556,7 @@ function BoardColumn({
 }
 
 function KanbanCard({
+  server,
   card,
   today,
   kids,
@@ -560,6 +564,7 @@ function KanbanCard({
   onOpen,
   onMenu,
 }: {
+  server: string | null;
   card: Card;
   today: string;
   kids: ViewNode[];
@@ -574,44 +579,48 @@ function KanbanCard({
   const prio = n.effective_priority;
   const type = typeOf(n);
   const progress = branchProgress(n, kids);
+  const docs = docKindsOf(n).length;
   return (
-    <button
-      type="button"
-      className={`card ${n.deferred ? "deferred" : ""} ${isEpic(n) ? "epic" : ""}`}
-      data-status={n.status}
-      data-node-id={n.id}
-      aria-current={selected ? "true" : undefined}
-      onClick={() => onOpen(n.id)}
-      {...menu}
-    >
-      {card.path.length > 0 && (
-        <span className="card-path">{card.path.map((p) => p.title).join(" / ")}</span>
-      )}
-      <span className="card-title">{n.title}</span>
-      <span className="card-meta">
-        <span className="mono">{spokeId(n.id)}</span>
-        {n.kind === "area" && <span className="chip">area</span>}
-        {type !== null && <TypeChip type={type} />}
-        {prio !== null && (
-          <span className={`chip prio-chip p${prio}`} title={`Priority ${prio}`}>
-            P{prio}
-          </span>
+    <div className={`card-host ${docs > 0 ? `docs-${String(docs)}` : ""}`}>
+      <button
+        type="button"
+        className={`card ${n.deferred ? "deferred" : ""} ${isEpic(n) ? "epic" : ""}`}
+        data-status={n.status}
+        data-node-id={n.id}
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onOpen(n.id)}
+        {...menu}
+      >
+        {card.path.length > 0 && (
+          <span className="card-path">{card.path.map((p) => p.title).join(" / ")}</span>
         )}
-        {ms.map((m) => (
-          <span key={m.key} className={`marker ${m.cls}`} title={m.title}>
-            {m.glyph}
-          </span>
-        ))}
-        {progress && progress.total > 0 && (
-          <span className="card-progress mono" title="Children done">
-            <span className="card-bar" aria-hidden="true">
-              <span style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+        <span className="card-title">{n.title}</span>
+        <span className="card-meta">
+          <span className="mono">{spokeId(n.id)}</span>
+          {n.kind === "area" && <span className="chip">area</span>}
+          {type !== null && <TypeChip type={type} />}
+          {prio !== null && (
+            <span className={`chip prio-chip p${prio}`} title={`Priority ${prio}`}>
+              P{prio}
             </span>
-            {progress.done}/{progress.total}
-          </span>
-        )}
-      </span>
-    </button>
+          )}
+          {ms.map((m) => (
+            <span key={m.key} className={`marker ${m.cls}`} title={m.title}>
+              {m.glyph}
+            </span>
+          ))}
+          {progress && progress.total > 0 && (
+            <span className="card-progress mono" title="Children done">
+              <span className="card-bar" aria-hidden="true">
+                <span style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+              </span>
+              {progress.done}/{progress.total}
+            </span>
+          )}
+        </span>
+      </button>
+      <DocIndicators node={n} server={server} className="card-docs" />
+    </div>
   );
 }
 

@@ -12,6 +12,9 @@ import {
   spokeId,
   STATUS_LABEL,
 } from "./format";
+import { docKindsOf } from "./DocIndicators";
+import { docIndicatorLabel } from "./docs";
+import { iconPaths } from "./Icon";
 import { easeInOut, focusTarget, interpolateView, labelFlip, screenOf } from "./focus";
 import type { View } from "./focus";
 import type { Store } from "./treeStore";
@@ -820,6 +823,7 @@ function outwardLabelPx(
   }
   let chars = clip(n.title, maxChars).length;
   for (const m of markers(n, today)) chars += 1 + m.glyph.length;
+  chars += DOC_CHARS * docKindsOf(n).length;
   if (hasKids) chars += ` +${n.descendant_count}`.length;
   const r = (hasKids ? PARENT_R : LEAF_R) * (isEpic(n) ? EPIC_SCALE : 1);
   return (hasKids ? r + 20 : r + 6) + labelWidth(chars, FONT * grow);
@@ -1284,7 +1288,10 @@ function placeInner(
     const { show, outward } = labelMode(p, k);
     if (!show || outward) continue;
     const label = clip(n.title, p.depth === 0 ? 40 : 22);
-    const width = labelWidth(labelChars(label, markers(n, today)), font) + font * 0.3;
+    const width =
+      labelWidth(labelChars(label, markers(n, today)), font) +
+      font * 0.3 +
+      2 * docWidth(docKindsOf(n).length, font);
     const baseline = at.y + innerLabelY(p, r, z, font);
     items.push({
       id: p.id,
@@ -1501,6 +1508,40 @@ function NestedAreaPill(props: NestedAreaPillProps): ReactElement {
   );
 }
 
+/** A page icon's size in label font sizes, and the gap after it. */
+const DOC_ICON = 1.1;
+const DOC_GAP = 0.3;
+/** Characters an icon is worth when estimating a label's length. */
+const DOC_CHARS = 2;
+
+/** Width the page icons take before an outward label, layout units at label font size `font`. */
+function docWidth(count: number, font: number): number {
+  return count === 0 ? 0 : count * (font * (DOC_ICON + DOC_GAP));
+}
+
+/** One page icon on the tree: the same line icon as everywhere else, with a tooltip. */
+function DocGlyph({
+  kind,
+  x,
+  y,
+  size,
+}: {
+  kind: "roadmap" | "takeaway";
+  x: number;
+  y: number;
+  size: number;
+}): ReactElement {
+  return (
+    <g
+      className={`doc-glyph doc-glyph-${kind}`}
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 16).toFixed(3)})`}
+    >
+      <title>{docIndicatorLabel(kind)}</title>
+      {iconPaths(kind)}
+    </g>
+  );
+}
+
 const Nodes = memo(function Nodes(props: NodesProps) {
   const { layout, store, expanded, loading, k, turn, areaSlots, dim, compact, placed } = props;
   const today = store.meta?.today ?? "";
@@ -1523,6 +1564,8 @@ const Nodes = memo(function Nodes(props: NodesProps) {
         const collapsed = hasKids && !isOpen;
         const busy = loading.has(n.id);
         const ms = markers(n, today);
+        const docs = docKindsOf(n);
+        const docW = docWidth(docs.length, font);
         const area = isAreaPill(n, p);
         const nested = isNestedArea(n, p);
         const { show, outward } = labelMode(p, k);
@@ -1543,6 +1586,7 @@ const Nodes = memo(function Nodes(props: NodesProps) {
           STATUS_LABEL[n.status],
           n.effective_priority ? `priority ${n.effective_priority}` : "",
           ...ms.map((m) => m.title),
+          ...docs.map((k) => docIndicatorLabel(k).toLowerCase()),
           hidden ? `${hidden} hidden beneath` : "",
         ]
           .filter(Boolean)
@@ -1670,7 +1714,7 @@ const Nodes = memo(function Nodes(props: NodesProps) {
                 ) : (
                   <text
                     className="label"
-                    x={flip ? -offset : offset}
+                    x={flip ? -offset - docW : offset + docW}
                     dy="0.35em"
                     textAnchor={flip ? "end" : "start"}
                     fontSize={font}
@@ -1693,7 +1737,26 @@ const Nodes = memo(function Nodes(props: NodesProps) {
                   : turn
                     ? `rotate(${(-turn).toFixed(2)})`
                     : undefined;
-                return <g transform={at}>{text}</g>;
+                // The page icons sit before an outward label (exact) and after an inner one
+                // (past the estimated end of its centred text).
+                const iconSize = font * DOC_ICON;
+                const glyphs = docs.map((kind, i) => {
+                  const step = iconSize + font * DOC_GAP;
+                  const inner = labelWidth(labelChars(label, ms), font) / 2 + font * 0.25;
+                  const x = outward
+                    ? flip
+                      ? -offset - i * step - iconSize
+                      : offset + i * step
+                    : inner + i * step;
+                  const y = outward ? -iconSize / 2 : innerLabelY(p, r, z, font) - iconSize * 0.85;
+                  return <DocGlyph key={kind} kind={kind} x={x} y={y} size={iconSize} />;
+                });
+                return (
+                  <g transform={at}>
+                    {glyphs}
+                    {text}
+                  </g>
+                );
               })()}
             {needsFetch(store, n.id) && !busy && collapsed && <desc>children load on expand</desc>}
           </g>

@@ -1,3 +1,4 @@
+import { DocIndicators } from "./DocIndicators";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { ApiError, fetchSearch } from "./api";
 import { findNodes, isSearchable, parseSpokeId } from "./find";
@@ -125,6 +126,7 @@ function HitRow({ hit, keywords }: { hit: SearchHit; keywords: readonly string[]
             </span>
           )}
           {hit.title}
+          <DocIndicators node={hit} className="find-docs" />
         </span>
         <span className="find-hit-path">
           {spokeId(hit.id)} · {pathText(hit)}

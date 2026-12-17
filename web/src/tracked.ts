@@ -1,14 +1,24 @@
 import type { Shown, TrackedEntry } from "./types";
-import { withNext, withShown } from "./urlState";
+import { withFocus, withNext, withShown } from "./urlState";
 
 /** URL parameter that opens the Tracked page. */
 export const TRACKED_PARAM = "tracked";
 
-/** The Tracked page on `server`, optionally carrying the Show switches and "Only what's next". */
-export function trackedUrl(server: string, show?: Shown, next?: boolean): string {
+/**
+ * The Tracked page on `server`, optionally carrying the Show switches, "Only what's next" and
+ * the focused node (`focus=<id>`: the page lists every tracked node regardless, it only
+ * remembers the focus for the links back to the other views).
+ */
+export function trackedUrl(
+  server: string,
+  show?: Shown,
+  next?: boolean,
+  focus?: number | null,
+): string {
   const q = new URLSearchParams({ server, [TRACKED_PARAM]: "1" });
   if (show) withShown(q, show);
   if (next) withNext(q, next);
+  if (focus) withFocus(q, focus);
   return `/?${q.toString()}`;
 }
 

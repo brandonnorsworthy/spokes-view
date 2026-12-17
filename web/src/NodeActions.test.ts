@@ -24,6 +24,20 @@ describe("linkActions", () => {
     ]);
   });
 
+  it("offers View roadmap / View takeaway for the pages a node has, each to its view", () => {
+    const xs = linkActions("Home", {
+      id: 96,
+      child_count: 3,
+      has_roadmap: true,
+      has_takeaway: true,
+    });
+    expect(hrefOf(xs, "View roadmap")).toBe("/?server=Home&roadmap=96");
+    expect(hrefOf(xs, "View takeaway")).toBe("/?server=Home&takeaway=96");
+    const one = linkActions("Home", { id: 96, child_count: 0, has_takeaway: true });
+    expect(labels(one)).toContain("View takeaway");
+    expect(labels(one)).not.toContain("View roadmap");
+  });
+
   it("leaves out Show in tree on the tree itself", () => {
     expect(labels(linkActions("Home", { id: 96, child_count: 3 }, { tree: false }))).not.toContain(
       "Show in tree",

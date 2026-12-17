@@ -624,6 +624,15 @@
   .shell-tab.on {
     color: var(--accent);
   }
+  /* seven tabs (Roadmap and Takeaway both present) need a little less type */
+  .shell-tabs[data-count="7"] .shell-tab {
+    font-size: 10.5px;
+    letter-spacing: -0.01em;
+  }
+  .shell-tabs[data-count="7"] .shell-tab .view-icon {
+    width: 20px;
+    height: 20px;
+  }
   .shell-tab[aria-disabled="true"] {
     opacity: 0.5;
   }

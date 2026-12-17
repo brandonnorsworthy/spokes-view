@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ApiError, fetchTracked } from "./api";
 import { FindBox } from "./FindBox";
-import { backlogUrl } from "./backlog";
+import { DocIndicators } from "./DocIndicators";
 import { clock, spokeId } from "./format";
 import { Icon } from "./Icon";
 import { kanbanUrl } from "./kanban";
 import { initialView, persistView, type Prefs } from "./prefs";
 import { Shell } from "./Shell";
 import { togglesForHit } from "./searchQuery";
-import { percentDone, sortTracked, trackedUrl } from "./tracked";
+import { percentDone, sortTracked } from "./tracked";
 import { TypeIcon } from "./TypeIcon";
 import type { SearchHit, TrackedEntry, TrackedResponse } from "./types";
 import { NODE_PARAM, treeUrl } from "./urlState";
 import { useAreas } from "./useAreas";
+import { useFocusNode } from "./useFocusNode";
+import { focusFrom, focusLinks } from "./viewFocus";
 
 const REFRESH_MS = 30_000;
-const ROOT = 1;
 
 /**
  * The nodes the user follows (marked tracked through MCP, e.g. "track SPOKE-1017"), each
@@ -30,6 +31,10 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   const [refreshing, setRefreshing] = useState(false);
   const etag = useRef<string | null>(null);
   const areas = useAreas(server);
+  // The focused node (`focus=<id>`): this page lists every tracked node regardless, it only
+  // carries the focus on so the other views keep it.
+  const [focus] = useState(() => focusFrom(window.location.search));
+  const focusNode = useFocusNode(server, focus, checkedAt?.getTime() ?? null);
 
   // The Show switches do not filter this page, but they are kept so the other views match.
   useEffect(() => {
@@ -114,8 +119,9 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
     body = (
       <ol className="tracked-list">
         {sortTracked(data.nodes).map((e) => (
-          <li key={e.node.id}>
+          <li key={e.node.id} className="tracked-tile">
             <TrackedCard entry={e} server={server} />
+            <DocIndicators node={e.node} server={server} className="tile-docs" />
           </li>
         ))}
         <li className="tracked-hint">
@@ -130,12 +136,8 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
       phoneTitle="Tracked"
       sidebar={{
         view: "tracked",
-        links: {
-          tree: server ? treeUrl(server, shown, nextOnly) : "/",
-          backlog: server ? backlogUrl(server, ROOT, shown, undefined, nextOnly) : "/",
-          kanban: server ? kanbanUrl(server, ROOT, undefined, shown, nextOnly) : null,
-          tracked: server ? trackedUrl(server, shown, nextOnly) : "/",
-        },
+        links: focusLinks(server, focus, focusNode, shown, nextOnly),
+        focus: focus === null ? null : { id: focus, title: focusNode?.title ?? null },
         find: (
           <FindBox
             server={server}

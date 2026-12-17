@@ -16,8 +16,8 @@ import {
   ServerControls,
   ShowSwitches,
   Sidebar,
-  VIEWS,
   ViewIcon,
+  visibleViews,
   type SidebarProps,
   type ViewName,
 } from "./Sidebar";
@@ -70,8 +70,6 @@ export function phoneTabs(views: readonly { view: ViewName; label: string }[]): 
   return tabs;
 }
 
-const PHONE_TABS = phoneTabs(VIEWS);
-
 /** The phone tab bar: the sidebar's views plus Search, which opens the find overlay. */
 function TabBar({
   view,
@@ -84,9 +82,10 @@ function TabBar({
   searching: boolean;
   onSearch: (opener: HTMLButtonElement) => void;
 }): ReactElement {
+  const tabs = phoneTabs(visibleViews(links, view));
   return (
-    <nav className="shell-tabs" aria-label="View" inert={inert}>
-      {PHONE_TABS.map((tab) => {
+    <nav className="shell-tabs" aria-label="View" inert={inert} data-count={tabs.length}>
+      {tabs.map((tab) => {
         if (tab.kind === "search") {
           return (
             <button
@@ -278,7 +277,9 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
   return (
     <div className={classes} style={{ "--panel-w": `${String(pw.width)}px` } as CSSProperties}>
       <header className="shell-top" inert={covered}>
-        <BrandMark />
+        <a className="shell-brand" href={sidebar.links.home} aria-label="Spokes View, whole tree">
+          <BrandMark />
+        </a>
         <div className="shell-title">
           <span className="shell-title-text">{phoneTitle}</span>
           <span className="shell-caption">

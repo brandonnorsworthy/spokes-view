@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  docFrom,
+  docRouteFrom,
+  focusParamFrom,
+  focusTreeUrl,
+  legacyDocRedirect,
   filterFrom,
   isolateFrom,
   isolateUrl,
@@ -8,7 +11,8 @@ import {
   nodeFrom,
   nodeTreeUrl,
   shownFrom,
-  withDoc,
+  withDocRoute,
+  withFocus,
   withFilter,
   withIsolate,
   withNext,
@@ -130,36 +134,75 @@ describe("links to the tree", () => {
   });
 });
 
-describe("an open document in the URL", () => {
-  it("reads node, kind and version", () => {
-    expect(docFrom("?server=Home&node=12&doc=roadmap")).toEqual({
+describe("the roadmap and takeaway views in the URL", () => {
+  it("reads the node, kind and version", () => {
+    expect(docRouteFrom("?server=Home&roadmap=12")).toEqual({
       node: 12,
       kind: "roadmap",
       version: null,
     });
-    expect(docFrom("?node=SPOKE-7&doc=takeaway&docv=2")).toEqual({
+    expect(docRouteFrom("?takeaway=SPOKE-7&v=2")).toEqual({
       node: 7,
       kind: "takeaway",
       version: 2,
     });
   });
   it("ignores anything invalid", () => {
-    expect(docFrom("?doc=roadmap")).toBeNull();
-    expect(docFrom("?node=3&doc=notes")).toBeNull();
-    expect(docFrom("?node=3")).toBeNull();
-    expect(docFrom("?node=3&doc=roadmap&docv=0")?.version).toBeNull();
-    expect(docFrom("?node=3&doc=roadmap&docv=-1")?.version).toBeNull();
-    expect(docFrom("?node=3&doc=roadmap&docv=x")?.version).toBeNull();
-    expect(docFrom("?node=3&doc=roadmap&docv=1.5")?.version).toBeNull();
+    expect(docRouteFrom("?server=Home")).toBeNull();
+    expect(docRouteFrom("?roadmap=x")).toBeNull();
+    expect(docRouteFrom("?roadmap=0")).toBeNull();
+    expect(docRouteFrom("?roadmap=3&v=0")?.version).toBeNull();
+    expect(docRouteFrom("?roadmap=3&v=-1")?.version).toBeNull();
+    expect(docRouteFrom("?roadmap=3&v=x")?.version).toBeNull();
+    expect(docRouteFrom("?roadmap=3&v=1.5")?.version).toBeNull();
   });
   it("round-trips and clears", () => {
     const p = new URLSearchParams("server=Home");
-    withDoc(p, { node: 5, kind: "roadmap", version: 2 });
-    expect(p.toString()).toBe("server=Home&node=5&doc=roadmap&docv=2");
-    expect(docFrom(`?${p.toString()}`)).toEqual({ node: 5, kind: "roadmap", version: 2 });
-    withDoc(p, { node: 5, kind: "roadmap", version: null });
-    expect(p.toString()).toBe("server=Home&node=5&doc=roadmap");
-    withDoc(p, null);
-    expect(p.toString()).toBe("server=Home&node=5");
+    withDocRoute(p, { node: 5, kind: "roadmap", version: 2 });
+    expect(p.toString()).toBe("server=Home&roadmap=5&v=2");
+    expect(docRouteFrom(`?${p.toString()}`)).toEqual({ node: 5, kind: "roadmap", version: 2 });
+    withDocRoute(p, { node: 5, kind: "takeaway", version: null });
+    expect(p.toString()).toBe("server=Home&takeaway=5");
+    withDocRoute(p, null);
+    expect(p.toString()).toBe("server=Home");
+  });
+});
+
+describe("old 0.18.0 document links", () => {
+  it("redirect to the view, keeping the server and the switches", () => {
+    expect(legacyDocRedirect("?server=Home&node=12&doc=roadmap")).toBe("?server=Home&roadmap=12");
+    expect(legacyDocRedirect("?server=Home&done=1&node=SPOKE-7&doc=takeaway&docv=2&next=1")).toBe(
+      "?server=Home&done=1&next=1&takeaway=7&v=2",
+    );
+  });
+  it("leave every other link alone", () => {
+    expect(legacyDocRedirect("?server=Home&node=12")).toBeNull();
+    expect(legacyDocRedirect("?server=Home&doc=roadmap")).toBeNull();
+    expect(legacyDocRedirect("?server=Home&node=12&doc=notes")).toBeNull();
+    expect(legacyDocRedirect("?server=Home&roadmap=12")).toBeNull();
+  });
+  it("drops a bad version", () => {
+    expect(legacyDocRedirect("?node=3&doc=roadmap&docv=0")).toBe("?roadmap=3");
+  });
+});
+
+describe("focus in the URL", () => {
+  it("reads and writes focus=<id>, never the root", () => {
+    expect(focusParamFrom("?tracked=1&focus=2104")).toBe(2104);
+    expect(focusParamFrom("?focus=SPOKE-9")).toBe(9);
+    expect(focusParamFrom("?focus=1")).toBeNull();
+    expect(focusParamFrom("?focus=x")).toBeNull();
+    const p = new URLSearchParams("server=Home");
+    withFocus(p, 5);
+    expect(p.toString()).toBe("server=Home&focus=5");
+    withFocus(p, null);
+    expect(p.toString()).toBe("server=Home");
+  });
+  it("links the tree isolated on the focus", () => {
+    expect(focusTreeUrl("Home", 96)).toBe("/?server=Home&isolate=96");
+    expect(focusTreeUrl("Home", null)).toBe("/?server=Home");
+    expect(focusTreeUrl("Home", 96, { done: true, dropped: false }, true)).toBe(
+      "/?server=Home&done=1&next=1&isolate=96",
+    );
   });
 });

@@ -1,12 +1,38 @@
 import { describe, expect, it } from "vitest";
 import { trapTarget } from "./BottomSheet";
 import { phoneCaption, phoneTabs } from "./Shell";
-import { VIEWS } from "./Sidebar";
+import { VIEWS, visibleViews } from "./Sidebar";
 
 describe("phoneTabs", () => {
+  const none = { roadmap: null, takeaway: null };
+  const labelsOf = (views: typeof VIEWS) =>
+    phoneTabs(views).map((t) => (t.kind === "search" ? "Search" : t.label));
+
   it("puts Search between Kanban and Tracked", () => {
-    const labels = phoneTabs(VIEWS).map((t) => (t.kind === "search" ? "Search" : t.label));
-    expect(labels).toEqual(["Tree", "Backlog", "Kanban", "Search", "Tracked"]);
+    expect(labelsOf(visibleViews(none, "tree"))).toEqual([
+      "Tree",
+      "Backlog",
+      "Kanban",
+      "Search",
+      "Tracked",
+    ]);
+  });
+
+  it("adds Roadmap and Takeaway when the focused node has such a page", () => {
+    expect(labelsOf(visibleViews({ roadmap: "/r", takeaway: null }, "tree"))).toEqual([
+      "Tree",
+      "Backlog",
+      "Kanban",
+      "Roadmap",
+      "Search",
+      "Tracked",
+    ]);
+    expect(labelsOf(visibleViews({ roadmap: "/r", takeaway: "/t" }, "tree"))).toContain("Takeaway");
+  });
+
+  it("keeps the open page's entry even before it is known to exist", () => {
+    expect(labelsOf(visibleViews(none, "takeaway"))).toContain("Takeaway");
+    expect(labelsOf(visibleViews(none, "takeaway"))).not.toContain("Roadmap");
   });
 
   it("appends Search when there is no Tracked view", () => {
@@ -16,11 +42,13 @@ describe("phoneTabs", () => {
 });
 
 describe("VIEWS", () => {
-  it("lists the four views with upstream's icons", () => {
+  it("lists the views with their icons", () => {
     expect(VIEWS.map((v) => [v.view, v.icon])).toEqual([
       ["tree", "tree"],
       ["backlog", "backlog"],
       ["kanban", "board"],
+      ["roadmap", "roadmap"],
+      ["takeaway", "takeaway"],
       ["tracked", "tracked"],
     ]);
   });

@@ -2,6 +2,7 @@ import { useEffect, useRef, type MouseEvent, type PointerEvent, type ReactElemen
 import { backlogUrl } from "./backlog";
 import { BottomSheet } from "./BottomSheet";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { DOC_KINDS, docViewUrl, hasDoc, kindLabel } from "./docs";
 import { spokeId } from "./format";
 import { LONG_PRESS_MS, type MenuVia } from "./Graph";
 import { Icon, type IconName } from "./Icon";
@@ -68,10 +69,23 @@ export function copyActions(server: string, node: { id: number }): Action[] {
   ];
 }
 
-/** The view actions every node has: its board and backlog, the tree, and copying it. */
+/** "View roadmap" / "View takeaway" for the pages a node has; each opens that view and focuses the node. */
+export function docActions(
+  server: string,
+  node: { id: number; has_roadmap?: boolean; has_takeaway?: boolean },
+): Action[] {
+  return DOC_KINDS.filter((k) => hasDoc(node, k)).map((k) => ({
+    label: `View ${k}`,
+    hint: `${kindLabel(k)} page of ${spokeId(node.id)}`,
+    icon: k,
+    href: docViewUrl(server, node.id, k),
+  }));
+}
+
+/** The view actions every node has: its board and backlog, its pages, the tree, and copying it. */
 export function linkActions(
   server: string,
-  node: { id: number; child_count: number },
+  node: { id: number; child_count: number; has_roadmap?: boolean; has_takeaway?: boolean },
   opts: { tree?: boolean; isolate?: boolean } = {},
 ): Action[] {
   return [
@@ -91,6 +105,7 @@ export function linkActions(
           },
         ]
       : []),
+    ...docActions(server, node),
     ...(opts.tree === false
       ? []
       : [
