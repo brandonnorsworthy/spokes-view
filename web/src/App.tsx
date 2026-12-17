@@ -19,6 +19,8 @@ import {
   type TreeQuery,
 } from "./api";
 import { areaOf, areaSlots } from "./areas";
+import { openDoc } from "./docRoute";
+import { orderedDocs, summaryLine } from "./docs";
 import { DetailPanel, type DetailState } from "./DetailPanel";
 import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
@@ -34,7 +36,15 @@ import { initialView, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
 import { togglesForHit } from "./searchQuery";
-import { isolateFrom, NODE_PARAM, nodeFrom, replaceQuery, treeUrl, withIsolate } from "./urlState";
+import {
+  docFrom,
+  isolateFrom,
+  NODE_PARAM,
+  nodeFrom,
+  replaceQuery,
+  treeUrl,
+  withIsolate,
+} from "./urlState";
 import { Shell, useIsPhone } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -615,7 +625,8 @@ export function App(): ReactElement {
     const id = pendingNode.current;
     if (id === null || !server || tree.kind !== "ready") return;
     pendingNode.current = null;
-    replaceQuery((p) => p.delete(NODE_PARAM));
+    // An open page (`doc=`) is named by `node`, so it stays while that is in the URL.
+    if (docFrom(window.location.search) === null) replaceQuery((p) => p.delete(NODE_PARAM));
     void jump(id);
   }, [server, tree.kind, jump]);
 
@@ -1277,6 +1288,15 @@ export function App(): ReactElement {
                     },
                   },
                 ]
+              : []),
+            // Pages are known only for the node whose details are loaded.
+            ...(detail?.id === menuNode.id
+              ? orderedDocs(detail.data?.documents).map((d) => ({
+                  label: `View ${d.kind}`,
+                  hint: summaryLine(d, detail.data?.time_zone ?? "UTC"),
+                  icon: "details" as const,
+                  onPick: () => openDoc(menuNode.id, d.kind),
+                }))
               : []),
             ...(server ? copyActions(server, menuNode) : []),
           ]}

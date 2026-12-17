@@ -16,6 +16,7 @@ import "./panel.css";
 import "./kanban.css";
 import "./backlog.css";
 import "./tracked.css";
+import "./doc.css";
 
 const el = document.getElementById("root");
 if (!el) throw new Error("missing #root");

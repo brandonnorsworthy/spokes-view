@@ -1,0 +1,135 @@
+/* ---- document viewer and the buttons that open it ---- */
+.dp-docs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+}
+.doc-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1 1 11rem;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.doc-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--rim);
+}
+.doc-btn-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.doc-btn-line {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.doc-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+.doc-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+}
+.doc-titleline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.doc-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.doc-kind {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.doc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-close {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+.doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-xs);
+}
+.doc-vof {
+  font-weight: 700;
+}
+.doc-picker {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 var(--sp-2);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  color: var(--text);
+  font: inherit;
+}
+.doc-badge {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--in-progress);
+  border-radius: var(--r-ctl);
+  color: var(--in-progress);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.doc-badge::before {
+  content: "\26A0\FE0E  ";
+}
+.doc-status {
+  color: var(--muted);
+}
+.doc-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+.side-nudge {
+  margin: 0;
+  padding: 0 var(--sp-1);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}

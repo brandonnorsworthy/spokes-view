@@ -1,4 +1,6 @@
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { fetchInfo } from "./api";
+import { nudgeText } from "./docs";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import type { Shown } from "./types";
@@ -156,10 +158,26 @@ export function ShowSwitches({
 }
 
 /** The server picker, the refresh button and when the view last changed. */
+/** A read-only line: whether the server nudges agents to write roadmaps (nothing if too old). */
+function NudgeLine({ name }: { name: string | null | undefined }): ReactElement | null {
+  const [got, setGot] = useState<{ name: string; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!name) return;
+    const ctl = new AbortController();
+    fetchInfo(name, ctl.signal)
+      .then((info) => setGot({ name, text: nudgeText(info) }))
+      .catch(() => undefined);
+    return () => ctl.abort();
+  }, [name]);
+  const text = got && got.name === name ? got.text : null;
+  return text ? <p className="side-nudge">{text}</p> : null;
+}
+
 export function ServerControls({
   server,
+  serverName,
   refresh,
-}: Pick<SidebarProps, "server" | "refresh">): ReactElement {
+}: Pick<SidebarProps, "server" | "serverName" | "refresh">): ReactElement {
   return (
     <>
       <div className="side-server">
@@ -178,6 +196,7 @@ export function ServerControls({
       <p className="side-updated" aria-live="polite">
         {refresh.caption}
       </p>
+      <NudgeLine name={serverName} />
     </>
   );
 }
@@ -194,6 +213,7 @@ export function Sidebar({
   nextOnly,
   onToggleNext,
   server,
+  serverName,
   refresh,
 }: SidebarProps): ReactElement {
   return (
@@ -260,7 +280,7 @@ export function Sidebar({
       </section>
 
       <div className="side-foot">
-        <ServerControls server={server} refresh={refresh} />
+        <ServerControls server={server} serverName={serverName} refresh={refresh} />
       </div>
     </nav>
   );

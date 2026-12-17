@@ -9,7 +9,10 @@ import {
   STATUS_LABEL,
   typeOf,
 } from "./format";
-import type { NodeResponse, ViewNode } from "./types";
+import type { DocSummary, NodeResponse, ViewNode } from "./types";
+import { DocViewer } from "./DocViewer";
+import { closeDoc, openDoc, setDocVersion, useDocRoute } from "./docRoute";
+import { orderedDocs, summaryLine } from "./docs";
 import { Icon } from "./Icon";
 import { useIsPhone } from "./Shell";
 import { useSheetSnap, type SheetGrip } from "./useSheetSnap";
@@ -20,6 +23,53 @@ import { ViewLinks } from "./ViewLinks";
 export function localizeTimes(text: string, timeZone: string): string {
   return text.replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z\b/g, (m) =>
     formatInstant(m, timeZone),
+  );
+}
+
+/** One button per page the node carries, and the full-screen viewer when the URL asks for one. */
+function Documents({
+  server,
+  node,
+  docs,
+  timeZone,
+}: {
+  server: string;
+  node: number;
+  docs: DocSummary[] | undefined;
+  timeZone: string;
+}): ReactElement | null {
+  const route = useDocRoute();
+  const list = orderedDocs(docs);
+  const open = route?.node === node ? route : null;
+  if (list.length === 0 && !open) return null;
+  return (
+    <>
+      {list.length > 0 && (
+        <div className="dp-docs">
+          {list.map((d) => (
+            <button
+              key={d.kind}
+              type="button"
+              className="doc-btn"
+              onClick={() => openDoc(node, d.kind)}
+            >
+              <span className="doc-btn-label">View {d.kind}</span>
+              <span className="doc-btn-line">{summaryLine(d, timeZone)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <DocViewer
+          server={server}
+          id={node}
+          kind={open.kind}
+          version={open.version}
+          onVersion={(v) => setDocVersion(open, v)}
+          onClose={closeDoc}
+        />
+      )}
+    </>
   );
 }
 
@@ -305,6 +355,9 @@ export function NodeDetails(props: DetailsProps): ReactElement {
             )
           )}
           {standardActions(n)}
+          {server && (
+            <Documents server={server} node={n.id} docs={detail.data?.documents} timeZone={tz} />
+          )}
           {detail.error && <p className="warn">{detail.error}</p>}
           {n.waiting_on !== null && (
             <div className="callout question">

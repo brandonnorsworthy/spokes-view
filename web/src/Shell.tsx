@@ -170,7 +170,11 @@ function SheetSections({
         <h3 id="sheet-server" className="side-heading">
           Server
         </h3>
-        <ServerControls server={sidebar.server} refresh={sidebar.refresh} />
+        <ServerControls
+          server={sidebar.server}
+          serverName={sidebar.serverName}
+          refresh={sidebar.refresh}
+        />
       </section>
     </>
   );

@@ -1,5 +1,9 @@
 import type {
+  DocKind,
+  DocResponse,
+  DocVersionsResponse,
   ErrorCode,
+  InfoResponse,
   HistoryResponse,
   NodeResponse,
   SearchResponse,
@@ -35,6 +39,7 @@ const KNOWN_CODES: readonly ErrorCode[] = [
   "history_unsupported",
   "search_unsupported",
   "tracked_unsupported",
+  "documents_unsupported",
   "upstream_error",
 ];
 
@@ -158,6 +163,53 @@ export async function fetchSearch(
   );
   if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
   return r.data;
+}
+
+/** Every version of a node's page of `kind`, newest first (Spokes 0.43.0+). */
+export async function fetchDocVersions(
+  server: string,
+  id: number,
+  kind: DocKind,
+  signal?: AbortSignal,
+): Promise<DocVersionsResponse> {
+  const r = await getJson<DocVersionsResponse>(
+    `/api/servers/${enc(server)}/nodes/${String(id)}/documents/${kind}`,
+    null,
+    signal,
+  );
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return r.data;
+}
+
+/** One page's details (and its HTML, which the viewer does not use: it frames `/doc/...`). */
+export async function fetchDocument(
+  server: string,
+  id: number,
+  kind: DocKind,
+  version: number | "latest",
+  signal?: AbortSignal,
+): Promise<DocResponse> {
+  const r = await getJson<DocResponse>(
+    `/api/servers/${enc(server)}/nodes/${String(id)}/documents/${kind}/${String(version)}`,
+    null,
+    signal,
+  );
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return r.data;
+}
+
+/** The server's settings (Spokes 0.43.0+); null when it is too old to have them. */
+export async function fetchInfo(
+  server: string,
+  signal?: AbortSignal,
+): Promise<InfoResponse | null> {
+  try {
+    const r = await getJson<InfoResponse>(`/api/servers/${enc(server)}/info`, null, signal);
+    return r.data;
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "documents_unsupported") return null;
+    throw e;
+  }
 }
 
 /** True when a Spokes version string is at least `major.minor`. */

@@ -7,6 +7,7 @@
 pub mod api;
 pub mod assets;
 pub mod config;
+pub mod doc;
 pub mod upstream;
 
 use std::future::Future;
@@ -26,6 +27,7 @@ pub fn app(config: &Config) -> anyhow::Result<Router> {
     let state = api::AppState::new(config)?;
     Ok(Router::new()
         .route("/health", get(|| async { "ok" }))
+        .merge(doc::router(state.clone()))
         .nest("/api", api::router(state))
         .merge(assets::router())
         .layer(middleware::from_fn(security_headers))
@@ -60,9 +62,16 @@ async fn log_request(req: Request, next: Next) -> Response {
     res
 }
 
-/// The page loads only its own files and calls only its own API.
+/// The page loads only its own files and calls only its own API. `/doc/` answers (agent-written
+/// pages) carry their own, stricter headers set in `doc.rs`, so they are left as they are.
 async fn security_headers(req: Request, next: Next) -> Response {
+    let is_doc = req.uri().path().starts_with("/doc/");
     let mut res = next.run(req).await;
+    // Only a handler that set its own policy is left alone; any other `/doc/...` answer
+    // (an unknown path reaching the page's catch-all) gets the page's headers.
+    if is_doc && res.headers().contains_key(header::CONTENT_SECURITY_POLICY) {
+        return res;
+    }
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,

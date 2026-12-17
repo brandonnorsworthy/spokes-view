@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  docFrom,
   filterFrom,
   isolateFrom,
   isolateUrl,
@@ -7,6 +8,7 @@ import {
   nodeFrom,
   nodeTreeUrl,
   shownFrom,
+  withDoc,
   withFilter,
   withIsolate,
   withNext,
@@ -125,5 +127,39 @@ describe("links to the tree", () => {
   });
   it("isolates a node's branch", () => {
     expect(isolateUrl("My Home", 96)).toBe("/?server=My+Home&node=96&isolate=96");
+  });
+});
+
+describe("an open document in the URL", () => {
+  it("reads node, kind and version", () => {
+    expect(docFrom("?server=Home&node=12&doc=roadmap")).toEqual({
+      node: 12,
+      kind: "roadmap",
+      version: null,
+    });
+    expect(docFrom("?node=SPOKE-7&doc=takeaway&docv=2")).toEqual({
+      node: 7,
+      kind: "takeaway",
+      version: 2,
+    });
+  });
+  it("ignores anything invalid", () => {
+    expect(docFrom("?doc=roadmap")).toBeNull();
+    expect(docFrom("?node=3&doc=notes")).toBeNull();
+    expect(docFrom("?node=3")).toBeNull();
+    expect(docFrom("?node=3&doc=roadmap&docv=0")?.version).toBeNull();
+    expect(docFrom("?node=3&doc=roadmap&docv=-1")?.version).toBeNull();
+    expect(docFrom("?node=3&doc=roadmap&docv=x")?.version).toBeNull();
+    expect(docFrom("?node=3&doc=roadmap&docv=1.5")?.version).toBeNull();
+  });
+  it("round-trips and clears", () => {
+    const p = new URLSearchParams("server=Home");
+    withDoc(p, { node: 5, kind: "roadmap", version: 2 });
+    expect(p.toString()).toBe("server=Home&node=5&doc=roadmap&docv=2");
+    expect(docFrom(`?${p.toString()}`)).toEqual({ node: 5, kind: "roadmap", version: 2 });
+    withDoc(p, { node: 5, kind: "roadmap", version: null });
+    expect(p.toString()).toBe("server=Home&node=5&doc=roadmap");
+    withDoc(p, null);
+    expect(p.toString()).toBe("server=Home&node=5");
   });
 });

@@ -154,6 +154,85 @@ async fn stub_tracked(State(log): State<Log>, RawQuery(q): RawQuery, h: HeaderMa
     ([(header::ETAG, TAG)], axum::Json(body)).into_response()
 }
 
+const DOC_TAG: &str = "W/\"d.7\"";
+const DOC_HTML: &str = "<!DOCTYPE html><html><body><h1>Road</h1><script>1</script></body></html>";
+
+/// A Spokes 0.43.0 documents route: node 3 has a roadmap (versions 1 and 2), others none.
+async fn stub_doc_versions(
+    State(log): State<Log>,
+    Path((id, kind)): Path<(String, String)>,
+    RawQuery(q): RawQuery,
+    h: HeaderMap,
+) -> Response {
+    record(&log, &format!("/api/nodes/{id}/documents/{kind}"), &q, &h);
+    if id != "3" || kind != "roadmap" {
+        return json_error(StatusCode::NOT_FOUND, &format!("SPOKE-{id} has no {kind}"));
+    }
+    if h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(DOC_TAG) {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, DOC_TAG)]).into_response();
+    }
+    let body = json!({"rev": 7, "version": "0.43.0", "node": 3, "kind": "roadmap",
+        "versions": [{"version": 2, "title": "Plan", "bytes": 70, "created_at": "2026-12-16T10:00:00Z", "agent": "a"},
+                     {"version": 1, "title": "Plan", "bytes": 60, "created_at": "2026-12-10T10:00:00Z", "agent": "a"}]});
+    (
+        [
+            (header::ETAG, DOC_TAG),
+            (header::CONTENT_TYPE, "application/json"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+async fn stub_doc(
+    State(log): State<Log>,
+    Path((id, kind, version)): Path<(String, String, String)>,
+    RawQuery(q): RawQuery,
+    h: HeaderMap,
+) -> Response {
+    record(
+        &log,
+        &format!("/api/nodes/{id}/documents/{kind}/{version}"),
+        &q,
+        &h,
+    );
+    if id != "3" || kind != "roadmap" || version == "9" {
+        return json_error(StatusCode::NOT_FOUND, &format!("SPOKE-{id} has no {kind}"));
+    }
+    if h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(DOC_TAG) {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, DOC_TAG)]).into_response();
+    }
+    let body = json!({"rev": 7, "version": "0.43.0", "node": 3, "node_title": "Deploy",
+        "kind": "roadmap",
+        "document": {"version": 2, "title": "Plan", "bytes": 70, "created_at": "2026-12-16T10:00:00Z", "agent": "a"},
+        "current_version": 2, "changes_since": 4, "html": DOC_HTML});
+    (
+        [
+            (header::ETAG, DOC_TAG),
+            (header::CONTENT_TYPE, "application/json"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+async fn stub_info(State(log): State<Log>, RawQuery(q): RawQuery, h: HeaderMap) -> Response {
+    record(&log, "/api/info", &q, &h);
+    if h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(DOC_TAG) {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, DOC_TAG)]).into_response();
+    }
+    let body = json!({"rev": 7, "version": "0.43.0", "schema": 12,
+        "encourage_documents": true, "max_document_bytes": 524288});
+    (
+        [
+            (header::ETAG, DOC_TAG),
+            (header::CONTENT_TYPE, "application/json"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
+}
+
 /// Like Spokes, compresses error bodies when gzip is accepted (the body here is not real
 /// gzip: the service must not try to read it, only ask again for the plain text).
 async fn gzip_missing_endpoint(h: HeaderMap) -> Response {
@@ -224,6 +303,9 @@ async fn history_spokes(log: Log) -> SocketAddr {
             .route("/api/history", get(stub_history))
             .route("/api/search", get(stub_search))
             .route("/api/tracked", get(stub_tracked))
+            .route("/api/info", get(stub_info))
+            .route("/api/nodes/{id}/documents/{kind}", get(stub_doc_versions))
+            .route("/api/nodes/{id}/documents/{kind}/{version}", get(stub_doc))
             .fallback(|| async { json_error(StatusCode::NOT_FOUND, "no such endpoint") })
             .with_state(log),
     )
@@ -511,10 +593,28 @@ async fn bad_parameters_never_reach_upstream() {
         "/api/servers/Hist/search?q=a&scope=banana",
         "/api/servers/Hist/search?q=a&root=1",
         "/api/servers/Hist/search?q=a&q=b",
+        "/api/servers/Hist/nodes/3/documents/notes",
+        "/api/servers/Hist/nodes/x/documents/roadmap",
+        "/api/servers/Hist/nodes/3/documents/roadmap?x=1",
+        "/api/servers/Hist/nodes/3/documents/roadmap/0",
+        "/api/servers/Hist/nodes/3/documents/roadmap/-1",
+        "/api/servers/Hist/nodes/3/documents/roadmap/1.5",
+        "/api/servers/Hist/nodes/3/documents/roadmap/+1",
+        "/api/servers/Hist/nodes/3/documents/roadmap/newest",
+        "/api/servers/Hist/nodes/3/documents/roadmap/latest?x=1",
+        "/api/servers/Hist/nodes/3/documents/other/latest",
+        "/api/servers/Hist/info?x=1",
+        "/doc/Hist/x/roadmap/latest",
+        "/doc/Hist/3/notes/latest",
+        "/doc/Hist/3/roadmap/0",
+        "/doc/Hist/3/roadmap/1%26x",
     ] {
-        let (status, v) = env.json(path).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {v}");
-        assert_eq!(v["code"], "bad_request", "{path}");
+        let r = env.get(path).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{path}");
+        if !path.starts_with("/doc/") {
+            let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+            assert_eq!(v["code"], "bad_request", "{path}");
+        }
     }
     assert!(env.seen().is_empty(), "{:?}", env.seen());
 
@@ -731,4 +831,148 @@ async fn a_gzipped_missing_endpoint_is_still_recognised() {
     assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
     let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
     assert_eq!(v["code"], "tracked_unsupported", "{v}");
+}
+
+#[tokio::test]
+async fn documents_are_passed_through() {
+    let env = start().await;
+    let (status, v) = env
+        .json("/api/servers/Hist/nodes/SPOKE-3/documents/roadmap")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["versions"][0]["version"], 2);
+    let (status, v) = env
+        .json("/api/servers/Hist/nodes/3/documents/roadmap/latest")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["document"]["version"], 2);
+    assert_eq!(v["version"], "0.43.0");
+    assert_eq!(v["html"], DOC_HTML);
+    let (status, v) = env.json("/api/servers/Hist/info").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["encourage_documents"], true);
+    let seen = env.seen();
+    for p in [
+        "/api/nodes/3/documents/roadmap",
+        "/api/nodes/3/documents/roadmap/latest",
+        "/api/info",
+    ] {
+        assert!(seen.contains(&p.to_string()), "{p} in {seen:?}");
+    }
+
+    // 304 passthrough.
+    for path in [
+        "/api/servers/Hist/nodes/3/documents/roadmap",
+        "/api/servers/Hist/nodes/3/documents/roadmap/2",
+        "/api/servers/Hist/info",
+    ] {
+        let r = env
+            .http
+            .get(format!("{}{path}", env.base))
+            .header(header::IF_NONE_MATCH, DOC_TAG)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_MODIFIED, "{path}");
+        assert_eq!(r.headers()[header::ETAG], DOC_TAG);
+    }
+
+    // A node without one: Spokes' own 404 becomes not_found.
+    let (status, v) = env
+        .json("/api/servers/Hist/nodes/4/documents/takeaway")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(v["code"], "not_found");
+
+    // Unknown server, other failures.
+    let (status, v) = env.json("/api/servers/Nope/info").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(v["code"], "unknown_server");
+    let (_, v) = env
+        .json("/api/servers/Nope/nodes/3/documents/roadmap")
+        .await;
+    assert_eq!(v["code"], "unknown_server");
+    let (_, v) = env.json("/api/servers/Dead/info").await;
+    assert_eq!(v["code"], "unreachable");
+    let (_, v) = env.json("/api/servers/Old/info").await;
+    assert_eq!(v["code"], "too_old");
+}
+
+#[tokio::test]
+async fn older_spokes_say_documents_are_unsupported() {
+    let env = start().await;
+    for path in [
+        "/api/servers/New/info",
+        "/api/servers/New/nodes/3/documents/roadmap",
+        "/api/servers/New/nodes/3/documents/roadmap/latest",
+    ] {
+        let r = env
+            .http
+            .get(format!("{}{path}", env.base))
+            .header(header::ACCEPT_ENCODING, "gzip")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_GATEWAY, "{path}");
+        let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+        assert_eq!(v["code"], "documents_unsupported", "{path}");
+        assert_eq!(
+            v["error"],
+            "this Spokes server is older than 0.43.0 and has no documents"
+        );
+    }
+    let r = env.get("/doc/New/3/roadmap/latest").await;
+    assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+}
+
+const WANT_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; \
+     style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; \
+     connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+#[tokio::test]
+async fn doc_serves_only_the_html_with_strict_headers() {
+    let env = start().await;
+    for v in ["latest", "2"] {
+        let r = env.get(&format!("/doc/hist/SPOKE-3/roadmap/{v}")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let h = r.headers().clone();
+        assert_eq!(h[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert_eq!(h[header::CONTENT_SECURITY_POLICY], WANT_CSP);
+        assert_eq!(h[header::X_FRAME_OPTIONS], "SAMEORIGIN");
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(h[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(r.text().await.unwrap(), DOC_HTML);
+    }
+    // Errors carry the same headers and no document text.
+    for path in [
+        "/doc/Hist/4/takeaway/latest",
+        "/doc/Hist/3/roadmap/9",
+        "/doc/Nope/3/roadmap/latest",
+        "/doc/Dead/3/roadmap/latest",
+        "/doc/Hist/x/roadmap/latest",
+    ] {
+        let r = env.get(path).await;
+        assert!(!r.status().is_success(), "{path}");
+        assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], WANT_CSP);
+        assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "SAMEORIGIN");
+        assert!(!r.text().await.unwrap().contains("Road"));
+    }
+    assert_eq!(
+        env.get("/doc/Hist/4/takeaway/latest").await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Everything else keeps the page's own policy.
+    for path in ["/", "/api/servers", "/nope.js"] {
+        let r = env.get(path).await;
+        let csp = r.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
+        assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "DENY", "{path}");
+    }
+    // A /doc path no route handles is not left without headers.
+    let r = env.get("/doc/unknown").await;
+    assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "DENY");
 }
