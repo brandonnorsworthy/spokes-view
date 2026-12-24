@@ -61,6 +61,7 @@ SPOKES_VIEW_SERVERS="Dev=http://127.0.0.1:8787" cargo run --release   # http://1
 ```sh
 curl -s http://localhost:8788/health          # ok
 curl -s http://localhost:8788/api/servers     # {"servers":[{"name":"Home","status":"ok","version":"0.34.0",...}]}
+curl -s http://localhost:8788/api/versions    # {"view":{"version":"0.19.1","latest":"0.19.1","status":"current"},"servers":[...],...}
 ```
 
 `status` must be `ok`. Then open `http://localhost:8788` in a browser.
@@ -72,6 +73,7 @@ curl -s http://localhost:8788/api/servers     # {"servers":[{"name":"Home","stat
 | `SPOKES_VIEW_SERVERS` | required | `Name=URL` pairs, comma-separated, in picker order. Name: ≤40 chars of letters, digits, space, `-`, `_`, `.`, unique ignoring case. URL: `http`/`https`, no user info, query or fragment; a path prefix is allowed. A bad list stops startup with a message naming the entry |
 | `SPOKES_VIEW_BIND` | `127.0.0.1:8788` (image: `0.0.0.0:8788`) | Listen address |
 | `SPOKES_VIEW_LOG` | `info` | `error`, `warn`, `info` (one line per request), `debug`, `trace` |
+| `SPOKES_VIEW_UPDATE_CHECK` | on | `0`, `false`, `off` or `no` stops the backend asking GitHub for the newest Spokes View and Spokes versions (the sidebar's version line is then grey, no up-to-date mark). When on: one anonymous request per repo, cached 6 hours; `GET /api/versions` shows the result |
 
 Ports: the container listens on `8788`; map any host port to it. Spokes' container port is `8787`.
 
@@ -86,6 +88,7 @@ Ports: the container listens on `8788`; map any host port to it. Spokes' contain
 | User's words (Source) in details | 0.7.0+ |
 | Type and refinement badges, Kanban by refinement | 0.10.1+ |
 | Tracked page | 0.15.0+ |
+| Agent view | 0.45.0+ |
 
 Newest pairing tested: Spokes View 0.17.0 with Spokes 0.34.0.
 
@@ -100,6 +103,7 @@ Every view uses Spokes' read-only JSON API through Spokes View's proxy (`/api/se
 | Kanban | `/?server=Home&kanban=42` (`&group=refinement`) | `/api/tree` under node 42 | Every node beneath 42 as cards, one column per status (or per refinement plus "No refinement"; closed tasks have no refinement) |
 | Backlog | `/?server=Home&backlog=42` | `/api/tree` under node 42 | Indented outline; filters `q`, `type`, `ref` |
 | Tracked | `/?server=Home&tracked=1` | `/api/tracked` | Nodes with `tracked: true` and their done / in progress / open counts, unfinished first |
+| Agent | `/?server=Home&agent=1` (`&focus=42`) | `/api/tools`, `/api/tools/{tool}` (read tools only) | A playground for the MCP read tools: pick `next`, `get`, `search`, `recent` or `guide`, set arguments, run it, and see the exact reply text a model gets (Raw), the request an agent sends (Request) and a clean Rendered version. Write tools are listed but locked. On a phone the tools are one select and the presets a sheet behind a Presets button, and the form folds into a one-line summary (with Edit) after a run |
 | Replay | Replay button on the tree | `/api/history` | The branch's events grouped into steps (one tool call each); adds, claims, questions, status changes glow |
 | Find | <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> or <kbd>/</kbd> | `/api/search` | The same ranked fuzzy search as the MCP `search` tool; `SPOKE-42` jumps |
 
@@ -116,6 +120,7 @@ To get a node onto the Tracked page, call Spokes MCP `update {"id": "SPOKE-42", 
 | Startup exits: `SPOKES_VIEW_SERVERS is not set` / `is invalid` | Missing or malformed list | Set `Name=URL[,Name=URL]`; the message names the bad entry |
 | `unreachable` (502) | No connection or a timeout (3 s connect, 15 s total) | Most often a `localhost` URL inside a container, which points at the container itself. Use the compose service name (`http://spokes:8787`) or the host's LAN IP, and check the port mapping and firewall |
 | `too_old` (502) | Spokes older than 0.2.0 (no `/api`) | Upgrade Spokes |
+| `tools_unsupported` (502) | Spokes older than 0.45.0 (the Agent view needs its tools API) | Upgrade Spokes; the rest still works |
 | `history_unsupported` / `search_unsupported` (502) | Spokes older than 0.4.0 / 0.5.0 | Upgrade Spokes; the rest still works |
 | `upstream_error` (502) | Spokes answered with an error, e.g. 403 | If Spokes sets `SPOKES_ALLOWED_HOSTS`, add the host from the URL in `SPOKES_VIEW_SERVERS` to it |
 | `unknown_server` (404) | The page asked for a name that isn't configured | Check the name in the URL (`?server=`) against the list (case-insensitive) |

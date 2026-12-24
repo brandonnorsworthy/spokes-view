@@ -1,0 +1,6 @@
+5 most recently added, newest first:
+  SPOKE-2153 task  Set up a coding workspace on the spare PC  in Homelab  (added 16h ago, Dec 18 21:04)
+  SPOKE-2152 task  Epic: next Spokes View update batch (2148, 2149, 2151)  in Development / Projects / Spokes / Spokes View  (added 17h ago, Dec 18 19:52)
+  SPOKE-2151 task  Feature: an LLM/agent-mode view in Spokes View that shows what the MCP actually returns — raw tool output plus a cleanly organized "what's next" page an actual model would see  in Development / Projects / Spokes / Spokes View / Epic: next Spokes View update batch (2148, 2149, 2151)  (added 17h ago, Dec 18 19:51)
+  SPOKE-2150 task  Research: how Spokes linking works in the actual data model, with an architecture graphic  in Development / Projects / Spokes  (added 17h ago, Dec 18 19:44)
+  SPOKE-2149 task  Show the running MCP and View versions inside Spokes View itself, with an up-to-date / out-of-date indicator  in Development / Projects / Spokes / Spokes View / Epic: next Spokes View update batch (2148, 2149, 2151)  (added 17h ago, Dec 18 19:39)

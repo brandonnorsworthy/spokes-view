@@ -1,0 +1,24 @@
+SPOKES GUIDE: what every field and state means
+
+THREE QUESTIONS, THREE FIELDS (they are independent; changing one never changes another)
+  status      Is it finished?                 open, in_progress, waiting, done, dropped
+  refinement  Can an agent start it yet?      idea, brainstormed, understood, planned, ready
+  type        What kind of work is it?        bug, feature, chore, idea, epic, spike
+refinement and type are optional labels. Leave them unset unless the user gave one or you know it.
+
+STATUS (what happened to the work)
+  open         nobody holds it; it can show up in next.
+  in_progress  an agent claimed it (claim). Set by claim, not by hand.
+  waiting      an agent asked the user a question (ask). Set by ask; answer reopens it.
+  done         finished. set_status done. A repeating task comes back with its next due date.
+  dropped      won't do. set_status dropped. There is no delete.
+  Areas (kind area) never finish: they can be dropped but never done.
+  Nothing closes over unfinished work. done and dropped are refused while anything under the node, at
+  any depth, is unfinished: pass those ids in the same set_status call, or finish, drop or move them
+  first. Close only what is really finished or unwanted: closing ends another agent's claim, so check
+  the ones the refusal says are held. Reopening is refused under a done or dropped node unless that one
+  is reopened in the same call.
+
+REFINEMENT (how ready the work is to pick up; it stops at ready)
+  idea          a rough thought; nothing is decided.
+  brainstormed  options were explored; no choice yet.

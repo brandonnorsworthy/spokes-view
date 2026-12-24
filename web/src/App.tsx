@@ -43,6 +43,7 @@ import {
   withIsolate,
 } from "./urlState";
 import { focusLinks } from "./viewFocus";
+import { Crumbs } from "./Crumbs";
 import { Shell, useIsPhone } from "./Shell";
 import type { SidebarArea } from "./Sidebar";
 import {
@@ -55,9 +56,10 @@ import {
   knownChildren,
   needsFetch,
   ROOT_ID,
+  rooted,
   type Store,
 } from "./treeStore";
-import type { SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
+import type { Crumb, NodeLink, SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
 
 /** Levels loaded on a server's first load, and per branch opened later. */
 const FIRST_DEPTH = 3;
@@ -142,8 +144,14 @@ function storedServer(): string | null {
 
 const COMPACT_QUERY = "(max-width: 599px)";
 
+let compactMql: MediaQueryList | null = null;
+function compactQuery(): MediaQueryList {
+  compactMql ??= window.matchMedia(COMPACT_QUERY);
+  return compactMql;
+}
+
 function subscribeCompact(onChange: () => void): () => void {
-  const mq = window.matchMedia(COMPACT_QUERY);
+  const mq = compactQuery();
   mq.addEventListener("change", onChange);
   return () => {
     mq.removeEventListener("change", onChange);
@@ -154,7 +162,7 @@ function subscribeCompact(onChange: () => void): () => void {
 function useCompact(): boolean {
   return useSyncExternalStore(
     subscribeCompact,
-    () => window.matchMedia(COMPACT_QUERY).matches,
+    () => compactQuery().matches,
     () => false,
   );
 }
@@ -228,6 +236,21 @@ export function App(): ReactElement {
   const [isolated, setIsolated] = useState<number | null>(
     () => isolateFrom(window.location.search) ?? focusParamFrom(window.location.search),
   );
+
+  /** The isolated node's ancestors, fetched once (a cold isolate link loads only the branch). */
+  const [isoPath, setIsoPath] = useState<{ id: number; path: Crumb[] } | null>(null);
+  useEffect(() => {
+    if (!server || isolated === null || isoPath?.id === isolated) return;
+    let live = true;
+    fetchNode(server, isolated, { done: false, dropped: false }, null)
+      .then((r) => {
+        if (live && r.data) setIsoPath({ id: isolated, path: r.data.path });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [server, isolated, isoPath]);
 
   // The latest values, for async work that outlives a render.
   const slicesRef = useRef(slices);
@@ -551,7 +574,7 @@ export function App(): ReactElement {
       if (!server) return;
       // A jump outside the isolated branch leaves the isolation first.
       const iso = isolatedRef.current;
-      if (!over && store.nodes.has(id)) {
+      if (!over && rooted(store, id)) {
         if (iso !== null && id !== iso && !ancestors(store, id).includes(iso)) setIsolated(null);
         select(id);
         requestFocus(id);
@@ -568,8 +591,8 @@ export function App(): ReactElement {
         let work = over?.slices ?? slicesRef.current;
         let have = buildStore(work.map((s) => s.data));
         // Fetch from the deepest loaded ancestor until the node arrives.
-        while (!have.nodes.has(id)) {
-          const from = [...path].reverse().find((a) => have.nodes.has(a));
+        while (!rooted(have, id)) {
+          const from = [...path].reverse().find((a) => rooted(have, a));
           if (from === undefined) throw new Error("its branch is not in this tree");
           const q = {
             root: from,
@@ -582,7 +605,7 @@ export function App(): ReactElement {
           const data = r.data;
           const next = [...work.filter((x) => x.q.root !== from), { q, etag: r.etag, data }];
           const after = buildStore(next.map((s) => s.data));
-          const deeper = [...path, id].reverse().find((a) => after.nodes.has(a));
+          const deeper = [...path, id].reverse().find((a) => rooted(after, a));
           // A branch over the node cap may leave the path out: stop rather than loop.
           if (deeper === from) throw new Error(`${spokeId(from)} is too large to open`);
           work = next;
@@ -603,6 +626,36 @@ export function App(): ReactElement {
       }
     },
     [server, store, shown, select, requestFocus],
+  );
+
+  // A linked node is shown on the tree when it can be; a closed one the Show switches hide
+  // only opens its details, so following a link never changes what the tree shows.
+  const openLink = useCallback(
+    (link: NodeLink) => {
+      const hidden =
+        (link.status === "done" && !shown.done) || (link.status === "dropped" && !shown.dropped);
+      if (hidden) select(link.id);
+      else void jump(link.id);
+    },
+    [shown, select, jump],
+  );
+
+  // Zooms out to the selected node and all it links to; an isolated branch that leaves some of
+  // them out is left first.
+  const [linksRequest, setLinksRequest] = useState<{ id: number; seq: number } | null>(null);
+  const showLinks = useCallback(
+    async (id: number) => {
+      const links = store.nodes.get(id)?.links ?? [];
+      const outside = (l: NodeLink): boolean =>
+        l.id !== isolated && !l.path?.includes(isolated ?? 0);
+      if (isolated !== null && links.some(outside)) {
+        setIsolated(null);
+        // Loads and opens the way down from the root, which the isolated branch did without.
+        await jump(id);
+      }
+      setLinksRequest((r) => ({ id, seq: (r?.seq ?? 0) + 1 }));
+    },
+    [store, isolated, jump],
   );
 
   // A search hit that "Show done" / "Show dropped" hide turns those on (URL and prefs follow
@@ -997,6 +1050,8 @@ export function App(): ReactElement {
         onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
         areaSlotOf={areaSlotOf}
         focusRequest={focusRequest}
+        linksRequest={linksRequest}
+        showLinks
         dimOutside={activeArea}
         compact={compact}
         highlight={glowFound}
@@ -1022,6 +1077,10 @@ export function App(): ReactElement {
           setDetail(null);
         }}
         onSelect={select}
+        onOpenLink={openLink}
+        {...(replay === null && store.nodes.has(detail.id)
+          ? { onShowLinks: () => void showLinks(detail.id) }
+          : {})}
         onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer", fromDetails: true })}
         onFocus={requestFocus}
         onToggle={(id) => void toggle(id)}
@@ -1029,54 +1088,80 @@ export function App(): ReactElement {
       />
     ) : null;
 
+  const rootCrumb = { id: ROOT_ID, title: root?.title ?? "To do" };
+  // The trail over the graph: the root, then (while one branch is isolated) down to that branch.
+  // A cold isolate link has loaded only that branch, so its details panel's path fills the gap.
+  const loadedAbove = isoNode
+    ? ancestors(store, isoNode.id).flatMap((a) => store.nodes.get(a) ?? [])
+    : [];
+  const fetchedAbove = isoPath && isoPath.id === isoNode?.id ? isoPath.path : [];
+  const treeTrail =
+    isoNode && replay === null
+      ? [
+          rootCrumb,
+          ...(loadedAbove.length >= fetchedAbove.length ? loadedAbove : fetchedAbove)
+            .filter((a) => a.id !== ROOT_ID)
+            .map((a) => ({ id: a.id, title: a.title })),
+        ]
+      : [];
+
   const main = (
     <>
-      <div className={`tree-bar ${isoNode && replay === null ? "isolating" : ""}`}>
-        <span className="tree-crumb">{root?.title ?? "To do"}</span>
-        {isoNode && replay === null && (
-          <div className="tree-iso" role="status">
-            <span className="tree-iso-label">Isolated:</span>
-            <span className="tree-iso-id">{spokeId(isoNode.id)}</span>
-            <span className="tree-iso-title" title={isoNode.title}>
-              {isoNode.title}
-            </span>
-            <button
-              type="button"
-              className="btn tree-iso-exit"
-              onClick={exitIsolate}
-              aria-label={`Exit isolated view of ${spokeId(isoNode.id)}`}
-            >
-              Exit
-            </button>
-          </div>
-        )}
-        <span className="tree-bar-gap" />
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void expandAll()}
-          disabled={expandingAll || tree.kind !== "ready" || !root || replay !== null}
-        >
-          {expandingAll ? "Expanding…" : "Expand all"}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={collapseAll}
-          disabled={expandingAll || tree.kind !== "ready" || expanded.size <= 1 || replay !== null}
-        >
-          Collapse all
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void startReplay(replayScope)}
-          disabled={replayDisabled}
-          title={replayTitle}
-        >
-          {replayLabel}
-        </button>
-      </div>
+      {!phone && (
+        <div className={`tree-bar ${isoNode && replay === null ? "isolating" : ""}`}>
+          <Crumbs
+            path={treeTrail}
+            current={
+              isoNode && replay === null ? { id: isoNode.id, title: isoNode.title } : rootCrumb
+            }
+            onOpen={select}
+          />
+          {isoNode && replay === null && (
+            <div className="tree-iso" role="status">
+              <span className="tree-iso-label">Isolated:</span>
+              <span className="tree-iso-id" title={spokeId(isoNode.id)}>
+                {spokeId(isoNode.id)}
+              </span>
+              <button
+                type="button"
+                className="btn tree-iso-exit"
+                onClick={exitIsolate}
+                aria-label={`Exit isolated view of ${spokeId(isoNode.id)}`}
+              >
+                Exit
+              </button>
+            </div>
+          )}
+          <span className="tree-bar-gap" />
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void expandAll()}
+            disabled={expandingAll || tree.kind !== "ready" || !root || replay !== null}
+          >
+            {expandingAll ? "Expanding…" : "Expand all"}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={collapseAll}
+            disabled={
+              expandingAll || tree.kind !== "ready" || expanded.size <= 1 || replay !== null
+            }
+          >
+            Collapse all
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void startReplay(replayScope)}
+            disabled={replayDisabled}
+            title={replayTitle}
+          >
+            {replayLabel}
+          </button>
+        </div>
+      )}
       {(refreshError ?? expandNote ?? (store.truncated && tree.kind === "ready")) && (
         <div className={`notice ${refreshError ? "warn" : ""}`} role="status">
           {refreshError ??
@@ -1133,7 +1218,18 @@ export function App(): ReactElement {
   return (
     <>
       <Shell
-        phoneTitle={root?.title ?? "To do"}
+        phoneTitle={isoNode && replay === null ? isoNode.title : (root?.title ?? "To do")}
+        header={
+          isoNode && replay === null
+            ? {
+                path: treeTrail,
+                current: { id: isoNode.id, title: isoNode.title },
+                onOpen: select,
+                onExit: exitIsolate,
+                exitLabel: `Exit isolated view of ${spokeId(isoNode.id)}`,
+              }
+            : undefined
+        }
         main={main}
         options={
           <section className="side-section" aria-labelledby="sheet-tree">

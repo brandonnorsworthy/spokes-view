@@ -27,6 +27,8 @@
   font-weight: 700;
 }
 .kb-group-label {
+  flex: none;
+  white-space: nowrap;
   color: var(--muted);
 }
 .seg {
@@ -388,12 +390,6 @@
 }
 
 @media (max-width: 760px) {
-  .kb-bar {
-    padding: 0 var(--sp-3);
-  }
-  .kb-group-label {
-    display: none;
-  }
   /* Every column side by side, each the board's full width: a swipe snaps to the next one.
      The board fills the rest of the main area, and each column scrolls on its own. */
   .board {
@@ -443,4 +439,14 @@
     animation: none;
     outline: 3px solid var(--accent);
   }
+}
+/* the trail keeps a readable width; Group by wraps to a second row before it is squeezed */
+.kb-bar {
+  flex-wrap: wrap;
+  row-gap: var(--sp-2);
+  padding-block: var(--sp-2);
+}
+.kb-bar .crumbs-nav {
+  flex: 1 1 0;
+  min-width: min(16rem, 100%);
 }

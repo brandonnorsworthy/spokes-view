@@ -154,6 +154,49 @@ async fn stub_tracked(State(log): State<Log>, RawQuery(q): RawQuery, h: HeaderMa
     ([(header::ETAG, TAG)], axum::Json(body)).into_response()
 }
 
+const TOOLS_TAG: &str = "W/\"tl.7\"";
+
+/// A Spokes 0.45.0 `/api/tools`: the list, with one read and one write tool.
+async fn stub_tools(State(log): State<Log>, RawQuery(q): RawQuery, h: HeaderMap) -> Response {
+    record(&log, "/api/tools", &q, &h);
+    if h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(TOOLS_TAG) {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, TOOLS_TAG)]).into_response();
+    }
+    let body = json!({"rev": 7, "version": "0.45.0", "time_zone": "UTC", "today": "2026-12-19",
+        "instructions": "Spokes is one tree.",
+        "tools": [
+            {"name": "next", "description": "What to do.", "input_schema": {"type": "object", "properties": {}}, "read_only": true},
+            {"name": "add", "description": "Add.", "input_schema": {"type": "object", "properties": {}}, "read_only": false}]});
+    (
+        [
+            (header::ETAG, TOOLS_TAG),
+            (header::CONTENT_TYPE, "application/json"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+/// A Spokes 0.45.0 `/api/tools/{name}`: runs nothing, echoes the tool and args.
+async fn stub_tool(
+    State(log): State<Log>,
+    Path(tool): Path<String>,
+    RawQuery(q): RawQuery,
+    h: HeaderMap,
+) -> Response {
+    record(&log, &format!("/api/tools/{tool}"), &q, &h);
+    if tool == "add" {
+        return json_error(StatusCode::NOT_FOUND, "not a read-only tool");
+    }
+    let body = json!({"rev": 7, "version": "0.45.0", "time_zone": "UTC", "today": "2026-12-19",
+        "tool": tool, "args": {}, "text": "UP NEXT\n  SPOKE-1  Do it", "is_error": false});
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
+}
+
 const DOC_TAG: &str = "W/\"d.7\"";
 const DOC_HTML: &str = "<!DOCTYPE html><html><body><h1>Road</h1><script>1</script></body></html>";
 
@@ -304,6 +347,8 @@ async fn history_spokes(log: Log) -> SocketAddr {
             .route("/api/search", get(stub_search))
             .route("/api/tracked", get(stub_tracked))
             .route("/api/info", get(stub_info))
+            .route("/api/tools", get(stub_tools))
+            .route("/api/tools/{tool}", get(stub_tool))
             .route("/api/nodes/{id}/documents/{kind}", get(stub_doc_versions))
             .route("/api/nodes/{id}/documents/{kind}/{version}", get(stub_doc))
             .fallback(|| async { json_error(StatusCode::NOT_FOUND, "no such endpoint") })
@@ -344,6 +389,8 @@ async fn start() -> Env {
     let config = Config {
         bind: "127.0.0.1:0".parse().unwrap(),
         servers,
+        update_check: false,
+        github_api: spokes_view::config::DEFAULT_GITHUB_API.to_string(),
     };
     let app = spokes_view::app(&config).unwrap();
     let addr = spawn(app).await;
@@ -818,6 +865,75 @@ async fn tracked_is_passed_through_and_old_servers_say_so() {
 }
 
 #[tokio::test]
+async fn tools_are_passed_through_and_validated_at_the_boundary() {
+    let env = start().await;
+    let (status, v) = env.json("/api/servers/Hist/tools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["tools"][0]["name"], "next");
+    let r = env
+        .http
+        .get(format!("{}/api/servers/Hist/tools", env.base))
+        .header(header::IF_NONE_MATCH, TOOLS_TAG)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_MODIFIED);
+
+    let (status, v) = env
+        .json("/api/servers/Hist/tools/next?args=%7B%22limit%22%3A5%7D")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["is_error"], false);
+    assert!(
+        env.seen()
+            .contains(&"/api/tools/next?args=%7B%22limit%22%3A5%7D".to_string()),
+        "{:?}",
+        env.seen()
+    );
+    // No args means an empty object.
+    let (status, _) = env.json("/api/servers/Hist/tools/recent").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        env.seen()
+            .contains(&"/api/tools/recent?args=%7B%7D".to_string())
+    );
+
+    // Write tools and unknown names are a 404 and never forwarded.
+    let before = env.seen().len();
+    for tool in ["add", "claim", "NEXT", "..%2Fhealth"] {
+        let (status, v) = env.json(&format!("/api/servers/Hist/tools/{tool}")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{tool}");
+        assert_eq!(v["code"], "not_found", "{tool}");
+    }
+    // Bad args, extra parameters and an oversized args never reach Spokes.
+    let big = format!("%7B%22query%22%3A%22{}%22%7D", "a".repeat(4100));
+    for path in [
+        "/api/servers/Hist/tools/next?args=nope".to_string(),
+        "/api/servers/Hist/tools/next?args=%5B%5D".to_string(),
+        "/api/servers/Hist/tools/next?x=1".to_string(),
+        "/api/servers/Hist/tools/next?args=%7B%7D&args=%7B%7D".to_string(),
+        "/api/servers/Hist/tools?x=1".to_string(),
+        format!("/api/servers/Hist/tools/search?args={big}"),
+    ] {
+        let (status, v) = env.json(&path).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        assert_eq!(v["code"], "bad_request", "{path}");
+    }
+    assert_eq!(env.seen().len(), before);
+
+    // A Spokes older than 0.45.0 answers "no such endpoint".
+    for path in ["/api/servers/New/tools", "/api/servers/New/tools/next"] {
+        let (status, v) = env.json(path).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}");
+        assert_eq!(v["code"], "tools_unsupported", "{path}");
+    }
+    let (_, v) = env.json("/api/servers/Old/tools").await;
+    assert_eq!(v["code"], "too_old");
+    let (_, v) = env.json("/api/servers/Dead/tools/next").await;
+    assert_eq!(v["code"], "unreachable");
+}
+
+#[tokio::test]
 async fn a_gzipped_missing_endpoint_is_still_recognised() {
     // Browsers always accept gzip; Spokes then compresses its 404 "no such endpoint" too.
     let env = start().await;
@@ -829,7 +945,7 @@ async fn a_gzipped_missing_endpoint_is_still_recognised() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
-    let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+    let v: Value = gunzipped_json(r).await;
     assert_eq!(v["code"], "tracked_unsupported", "{v}");
 }
 
@@ -914,7 +1030,7 @@ async fn older_spokes_say_documents_are_unsupported() {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::BAD_GATEWAY, "{path}");
-        let v: Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+        let v: Value = gunzipped_json(r).await;
         assert_eq!(v["code"], "documents_unsupported", "{path}");
         assert_eq!(
             v["error"],
@@ -975,4 +1091,114 @@ async fn doc_serves_only_the_html_with_strict_headers() {
     // A /doc path no route handles is not left without headers.
     let r = env.get("/doc/unknown").await;
     assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "DENY");
+}
+
+/// The built page, or `None` when `web/dist` was not built (the page then says 503).
+async fn built_page(env: &Env) -> Option<String> {
+    let r = env.get("/").await;
+    (r.status() == StatusCode::OK).then_some(())?;
+    r.text().await.ok()
+}
+
+fn first_asset(html: &str, ext: &str) -> String {
+    let end = html
+        .find(&format!(".{ext}\""))
+        .expect("asset in index.html");
+    let start = html[..end].rfind("/assets/").expect("assets path");
+    html[start..end + ext.len() + 1].to_string()
+}
+
+#[tokio::test]
+async fn static_files_are_compressed_and_cached_as_designed() {
+    let env = start().await;
+    let Some(html) = built_page(&env).await else {
+        return;
+    };
+    let js = first_asset(&html, "js");
+
+    let plain = env.get(&js).await;
+    assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
+    let plain_len = plain.bytes().await.unwrap().len();
+
+    let gz = env
+        .http
+        .get(format!("{}{js}", env.base))
+        .header(header::ACCEPT_ENCODING, "gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gz.headers()[header::CONTENT_ENCODING], "gzip");
+    assert_eq!(
+        gz.headers()[header::CACHE_CONTROL],
+        "public, max-age=31536000, immutable"
+    );
+    assert!(gz.bytes().await.unwrap().len() < plain_len / 2);
+
+    let br = env
+        .http
+        .get(format!("{}{js}", env.base))
+        .header(header::ACCEPT_ENCODING, "br, gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(br.headers()[header::CONTENT_ENCODING], "br");
+
+    // index.html stays uncached (compressed or not).
+    for path in ["/", "/index.html"] {
+        let r = env
+            .http
+            .get(format!("{}{path}", env.base))
+            .header(header::ACCEPT_ENCODING, "gzip")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-cache", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn favicon_is_cached_for_a_day() {
+    let env = start().await;
+    if built_page(&env).await.is_none() {
+        return;
+    }
+    let r = env.get("/favicon.svg").await;
+    if r.status() == StatusCode::OK {
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "public, max-age=86400");
+    }
+}
+
+#[tokio::test]
+async fn api_passthrough_is_not_encoded_twice() {
+    let env = start().await;
+    let r = env
+        .http
+        .get(format!("{}/api/servers/Hist/history", env.base))
+        .header(header::ACCEPT_ENCODING, "br, gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // Upstream's own gzip, byte for byte: the layer neither re-encodes nor swaps it for br.
+    assert_eq!(r.headers()[header::CONTENT_ENCODING], "gzip");
+    assert_eq!(r.bytes().await.unwrap().as_ref(), GZ_BODY);
+}
+
+/// The JSON body of a reply that may have been gzipped on its way out (the service compresses
+/// its own error bodies for a client that accepts gzip).
+async fn gunzipped_json(r: reqwest::Response) -> Value {
+    use std::io::Read;
+    let gz = r
+        .headers()
+        .get(header::CONTENT_ENCODING)
+        .is_some_and(|v| v == "gzip");
+    let bytes = r.bytes().await.unwrap();
+    if !gz {
+        return serde_json::from_slice(&bytes).unwrap();
+    }
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes.as_ref())
+        .read_to_end(&mut out)
+        .unwrap();
+    serde_json::from_slice(&out).unwrap()
 }

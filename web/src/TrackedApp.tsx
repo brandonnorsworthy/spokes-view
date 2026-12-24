@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ApiError, fetchTracked } from "./api";
 import { FindBox } from "./FindBox";
 import { DocIndicators } from "./DocIndicators";
-import { clock, spokeId } from "./format";
+import { clock, linkMarkers, spokeId } from "./format";
 import { Icon } from "./Icon";
-import { kanbanUrl } from "./kanban";
+import { boardUrl, loadBoardLayout } from "./phoneNav";
 import { initialView, persistView, type Prefs } from "./prefs";
+import { navigate } from "./router";
 import { Shell } from "./Shell";
 import { togglesForHit } from "./searchQuery";
 import { percentDone, sortTracked } from "./tracked";
@@ -31,6 +32,7 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   const [refreshing, setRefreshing] = useState(false);
   const etag = useRef<string | null>(null);
   const areas = useAreas(server);
+  const layout = loadBoardLayout();
   // The focused node (`focus=<id>`): this page lists every tracked node regardless, it only
   // carries the focus on so the other views keep it.
   const [focus] = useState(() => focusFrom(window.location.search));
@@ -72,9 +74,9 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
 
   const jump = useCallback(
     (id: number) => {
-      if (server) window.location.assign(kanbanUrl(server, id));
+      if (server) navigate(boardUrl(layout, server, id));
     },
-    [server],
+    [server, layout],
   );
 
   // A server hit that is tracked opens its Kanban; any other opens the tree on it.
@@ -86,10 +88,21 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
         return;
       }
       const show = togglesForHit(hit, shown) ?? shown;
-      window.location.assign(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
+      navigate(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
     },
     [server, data, jump, shown, nextOnly],
   );
+
+  const sorted = useMemo(() => (data ? sortTracked(data.nodes) : []), [data]);
+  const toggleDone = useCallback(
+    () => setView((v) => ({ ...v, shown: { ...v.shown, done: !v.shown.done } })),
+    [],
+  );
+  const toggleDropped = useCallback(
+    () => setView((v) => ({ ...v, shown: { ...v.shown, dropped: !v.shown.dropped } })),
+    [],
+  );
+  const toggleNext = useCallback(() => setView((v) => ({ ...v, nextOnly: !v.nextOnly })), []);
 
   let body: ReactElement;
   if (!server) {
@@ -118,11 +131,8 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   } else {
     body = (
       <ol className="tracked-list">
-        {sortTracked(data.nodes).map((e) => (
-          <li key={e.node.id} className="tracked-tile">
-            <TrackedCard entry={e} server={server} />
-            <DocIndicators node={e.node} server={server} className="tile-docs" />
-          </li>
+        {sorted.map((e) => (
+          <TrackedTile key={e.node.id} entry={e} server={server} />
         ))}
         <li className="tracked-hint">
           To track more, ask an agent: <code>track SPOKE-n</code>. Spokes View only reads.
@@ -152,15 +162,14 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
           title: a.title,
           slot: a.slot,
           count: a.count,
-          ...(server ? { href: kanbanUrl(server, a.id, undefined, shown, nextOnly) } : {}),
+          ...(server ? { href: boardUrl(layout, server, a.id, shown, nextOnly) } : {}),
           active: false,
         })),
         shown,
-        onToggleDone: () => setView((v) => ({ ...v, shown: { ...v.shown, done: !v.shown.done } })),
-        onToggleDropped: () =>
-          setView((v) => ({ ...v, shown: { ...v.shown, dropped: !v.shown.dropped } })),
+        onToggleDone: toggleDone,
+        onToggleDropped: toggleDropped,
         nextOnly,
-        onToggleNext: () => setView((v) => ({ ...v, nextOnly: !v.nextOnly })),
+        onToggleNext: toggleNext,
         server: server ? <span className="chip">{server}</span> : null,
         serverName: server,
         refresh: {
@@ -186,6 +195,21 @@ export function TrackedApp({ server }: { server: string | null }): ReactElement 
   );
 }
 
+const TrackedTile = memo(function TrackedTile({
+  entry,
+  server,
+}: {
+  entry: TrackedEntry;
+  server: string;
+}): ReactElement {
+  return (
+    <li className="tracked-tile">
+      <TrackedCard entry={entry} server={server} />
+      <DocIndicators node={entry.node} server={server} className="tile-docs" />
+    </li>
+  );
+});
+
 function TrackedCard({ entry, server }: { entry: TrackedEntry; server: string }): ReactElement {
   const { node, path, progress } = entry;
   const pct = percentDone(progress);
@@ -193,7 +217,11 @@ function TrackedCard({ entry, server }: { entry: TrackedEntry; server: string })
   const share = (n: number): number => (progress.total === 0 ? 0 : (n / progress.total) * 100);
   const complete = progress.total > 0 && progress.done === progress.total;
   return (
-    <a className="tracked-card" href={kanbanUrl(server, node.id)} data-node-id={node.id}>
+    <a
+      className="tracked-card"
+      href={boardUrl(loadBoardLayout(), server, node.id)}
+      data-node-id={node.id}
+    >
       <span className="tracked-top">
         <span className={`tracked-icon ${node.type ? `t-${node.type}` : ""}`} aria-hidden="true">
           {node.type ? <TypeIcon type={node.type} /> : <Icon name="tracked" />}
@@ -238,6 +266,11 @@ function TrackedCard({ entry, server }: { entry: TrackedEntry; server: string })
         <span>
           <i className="dot s-open" /> {open} open
         </span>
+        {linkMarkers(node).map((m) => (
+          <span key={m.key} title={m.title}>
+            <span className={`marker ${m.cls}`}>{m.glyph}</span> {m.key}
+          </span>
+        ))}
       </span>
     </a>
   );

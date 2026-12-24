@@ -97,6 +97,14 @@ export function ancestors(store: Store, id: number): number[] {
 }
 
 /**
+ * Whether `id` is loaded along with everything between it and the root. A branch opened by
+ * itself (a cold isolate link) is in the store with a gap above it, so it cannot be drawn yet.
+ */
+export function rooted(store: Store, id: number): boolean {
+  return store.nodes.has(id) && (id === ROOT_ID || ancestors(store, id)[0] === ROOT_ID);
+}
+
+/**
  * The expansion after "Close others" on `id`: the root, the path down to `id`, and the
  * branches already open at or below `id`. Every other branch closes; nothing is fetched.
  */

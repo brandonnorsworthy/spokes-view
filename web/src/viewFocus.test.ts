@@ -35,6 +35,7 @@ describe("focusLinks: every view link carries the focus", () => {
     expect(l.kanban).toBe("/?server=Dev&kanban=2104");
     expect(l.roadmap).toBe("/?server=Dev&roadmap=2104");
     expect(l.tracked).toBe("/?server=Dev&tracked=1&focus=2104");
+    expect(l.agent).toBe("/?server=Dev&agent=1&focus=2104");
   });
   it("lists Roadmap / Takeaway only for a focus that has such a page", () => {
     expect(focusLinks("Dev", 2104, docs, SHOW, false).takeaway).toBeNull();
@@ -54,6 +55,7 @@ describe("focusLinks: every view link carries the focus", () => {
     expect(l.backlog).toBe("/?server=Dev&backlog=1");
     expect(l.kanban).toBe("/?server=Dev&kanban=1");
     expect(l.tracked).toBe("/?server=Dev&tracked=1");
+    expect(l.agent).toBe("/?server=Dev&agent=1");
     expect(focusLinks("Dev", 1, null, SHOW, false).tree).toBe("/?server=Dev");
   });
   it("carries the Show switches and Only what's next", () => {

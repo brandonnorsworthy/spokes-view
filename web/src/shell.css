@@ -12,7 +12,10 @@
 }
 .shell-side {
   grid-area: side;
+  /* contains the sidebar's visually-hidden (absolute) bits, so they scroll inside it and never grow the page */
+  position: relative;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-2);
@@ -624,14 +627,345 @@
   .shell-tab.on {
     color: var(--accent);
   }
-  /* seven tabs (Roadmap and Takeaway both present) need a little less type */
-  .shell-tabs[data-count="7"] .shell-tab {
-    font-size: 10.5px;
-    letter-spacing: -0.01em;
+  .shell-tab .view-icon {
+    position: relative;
   }
-  .shell-tabs[data-count="7"] .shell-tab .view-icon {
+  /* a dot on More: the focused node has a roadmap or takeaway page */
+  .tab-dot {
+    position: absolute;
+    top: -2px;
+    right: -5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg-2);
+  }
+
+  /* the focused node's title is a button: it opens that node's details */
+  .shell-title-btn {
+    all: unset;
+    display: block;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .shell-title-btn:focus-visible,
+  .shell-path:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .shell-title-btn .shell-title-text {
+    display: block;
+  }
+  /* the path under the title: first › … › parent, one button that opens the full path */
+  .shell-path {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 1px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .shell-path:active {
+    color: var(--text);
+  }
+  .shell-path-part {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .shell-path-seg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shell-path-seg.last {
+    flex: 0 1 auto;
+  }
+  .shell-path-sep {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    opacity: 0.7;
+  }
+  .shell-exit {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .shell-exit:active {
+    background: var(--bg-hover);
+  }
+
+  /* the one toolbar row of a Board page: layout switch, Group or filter, Options */
+  .board-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: 52px;
+    padding: 0 12px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .layout-switch {
+    display: inline-flex;
+    flex: none;
+    box-sizing: border-box;
+    height: 36px;
+    padding: 2px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  .layout-opt {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 30px;
+    border-radius: 999px;
+    color: var(--muted);
+  }
+  .layout-opt.on {
+    background: var(--bg-3);
+    color: var(--accent);
+  }
+  .layout-opt[aria-disabled="true"] {
+    opacity: 0.5;
+  }
+  .bar-chip {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .bar-chip:active {
+    background: var(--bg-3);
+  }
+  .bar-k {
+    margin-right: 2px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .bar-grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .bar-badge {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 11px;
+  }
+  .bar-search {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+  .bar-search .icon {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .bar-search input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px 0 34px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: 16px; /* 16px keeps iOS from zooming on focus */
+  }
+
+  /* the path, Group and Options sheets: big tap rows */
+  .path-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-bottom: 12px;
+  }
+  .path-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 12px;
+    background: none;
+    border: 0;
+    border-radius: 10px;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .path-row:active {
+    background: var(--bg-3);
+  }
+  .path-row.here {
+    color: var(--accent);
+  }
+  .path-ic {
+    display: grid;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+  .path-row.here .path-ic {
+    color: var(--accent);
+  }
+  .path-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .path-here {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .path-hint {
+    margin: 0 12px 12px;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .sheet-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sheet-fields .filter,
+  .sheet-fields select {
+    width: 100%;
+  }
+  .sheet-fields select {
+    height: 44px;
+    font-size: 16px;
+  }
+  .sheet-btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .sheet-btns .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  /* the More sheet: big tap rows */
+  .more-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .more-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 6px 12px;
+    background: none;
+    border: 0;
+    border-radius: 10px;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .more-row:active,
+  .more-row.on {
+    background: var(--bg-3);
+  }
+  .more-row.on {
+    color: var(--accent);
+  }
+  .more-row[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .more-ic {
+    flex: none;
     width: 20px;
     height: 20px;
+    color: var(--muted);
+  }
+  .more-row.on .more-ic {
+    color: var(--accent);
+  }
+  .more-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .more-text small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: 400;
+  }
+  .more-chev {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
   }
   .shell-tab[aria-disabled="true"] {
     opacity: 0.5;
@@ -793,4 +1127,35 @@
   .bottom-sheet .refresh.busy svg {
     animation: none;
   }
+}
+
+/* ---- version line (sidebar footer and phone sheet) ---- */
+.side-versions {
+  margin: 0;
+  padding: 0 var(--sp-1);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-3);
+}
+.ver {
+  white-space: nowrap;
+}
+.ver a {
+  color: var(--in-progress);
+  text-decoration: underline;
+}
+.ver-icon {
+  margin-left: 2px;
+  vertical-align: -1px;
+}
+.ver-current .ver-icon,
+.ver-newer .ver-icon {
+  color: var(--done);
+}
+.ver-outdated .ver-icon {
+  color: var(--in-progress);
 }

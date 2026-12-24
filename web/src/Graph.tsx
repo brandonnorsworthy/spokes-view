@@ -15,6 +15,8 @@ import {
 import { docKindsOf } from "./DocIndicators";
 import { docIndicatorLabel } from "./docs";
 import { iconPaths } from "./Icon";
+import { LinkLines, LinkNames, SelectedLinks } from "./LinkLines";
+import { anchorOf, selectedLinks } from "./linkGeometry";
 import { easeInOut, focusTarget, interpolateView, labelFlip, screenOf } from "./focus";
 import type { View } from "./focus";
 import type { Store } from "./treeStore";
@@ -83,6 +85,10 @@ export interface GraphProps {
   areaSlotOf?: (id: number) => number | null;
   /** A new `seq` glides the view to `id`, as a click on it does. */
   focusRequest?: { id: number; seq: number } | null;
+  /** Draws lines between linked nodes (not in a replay, whose links are today's). */
+  showLinks?: boolean;
+  /** A new `seq` fits the view to `id` and everything it links to. */
+  linksRequest?: { id: number; seq: number } | null;
   /** Fades everything outside this node's subtree. */
   dimOutside?: number | null;
   /** Phone: leaves' labels stay hidden until zoomed in. */
@@ -109,6 +115,8 @@ export function Graph(props: GraphProps): ReactElement {
   const { layout, store, expanded, loading, selected, fitKey, onSelect, onToggle, onMenu } = props;
   const areaSlotOf = props.areaSlotOf ?? noAreaSlot;
   const focusRequest = props.focusRequest ?? null;
+  const linksRequest = props.linksRequest ?? null;
+  const showLinks = props.showLinks ?? false;
   const dimOutside = props.dimOutside ?? null;
   const compact = props.compact ?? false;
   const highlight = props.highlight;
@@ -379,6 +387,32 @@ export function Graph(props: GraphProps): ReactElement {
     focusOn(focusRequest.id);
   }, [focusRequest, layout, focusOn]);
 
+  // A links request fits the node and the far end of each of its links, north-up.
+  const linkedSeq = useRef<number | null>(null);
+  useEffect(() => {
+    if (!linksRequest || linkedSeq.current === linksRequest.seq) return;
+    const svg = svgRef.current;
+    const here = layout.byId.get(linksRequest.id);
+    if (!svg || !here) return;
+    linkedSeq.current = linksRequest.seq;
+    const links = store.nodes.get(linksRequest.id)?.links ?? [];
+    const pts = [here, ...links.flatMap((l) => anchorOf(l, layout) ?? [])];
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const w = svg.clientWidth || 800;
+    // On a phone the details sheet covers all but the top of the graph.
+    const h = (svg.clientHeight || 600) * (compact ? 0.38 : 1);
+    const k = Math.min(
+      1.2,
+      Math.max(MIN_K, Math.min((w * 0.6) / Math.max(1, x1 - x0), (h * 0.7) / Math.max(1, y1 - y0))),
+    );
+    stopFocus();
+    userMoved.current = true;
+    view.current = { k, r: 0, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
+    apply(true);
+  }, [linksRequest, layout, store, compact, apply, stopFocus]);
+
   // Following a growing tree: refit once it is a good deal larger than at the last fit.
   const fittedSize = useRef({ key: -1, size: 0 });
   useLayoutEffect(() => {
@@ -568,6 +602,10 @@ export function Graph(props: GraphProps): ReactElement {
   };
 
   const sel = selected !== null ? layout.byId.get(selected) : undefined;
+  const selLinks = useMemo(
+    () => (showLinks && selected !== null ? selectedLinks(store.nodes.get(selected), layout) : []),
+    [showLinks, selected, store, layout],
+  );
   const selPath = useMemo(() => {
     if (!sel) return "";
     let d = "";
@@ -595,6 +633,7 @@ export function Graph(props: GraphProps): ReactElement {
       >
         <g ref={viewportRef}>
           <Edges layout={layout} dim={dim} />
+          {showLinks && <LinkLines layout={layout} store={store} />}
           {highlight && highlight.length > 0 && (
             <Glows
               layout={layout}
@@ -605,6 +644,7 @@ export function Graph(props: GraphProps): ReactElement {
             />
           )}
           {selPath && <path className="edge-selected" d={selPath} />}
+          {selLinks.length > 0 && <SelectedLinks lines={selLinks} k={lod} />}
           <Nodes
             placed={placed}
             layout={layout}
@@ -628,6 +668,7 @@ export function Graph(props: GraphProps): ReactElement {
               compact={compact}
             />
           )}
+          {selLinks.length > 0 && <LinkNames lines={selLinks} k={lod} turn={rot} />}
         </g>
       </svg>
       <div className="zoom-buttons" role="group" aria-label="Zoom">

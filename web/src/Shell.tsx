@@ -9,15 +9,35 @@ import {
 } from "react";
 import { BottomSheet } from "./BottomSheet";
 import { BrandMark } from "./BrandMark";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import {
+  boardHref,
+  boardLayoutOf,
+  loadBoardLayout,
+  moreDot,
+  moreOn,
+  moreRows,
+  moreHasNoPages,
+  PHONE_TABS,
+  saveBoardLayout,
+  type BoardLayout,
+} from "./phoneNav";
+import {
+  BoardToolbar,
+  GroupSheetBody,
+  OptionsSheetBody,
+  PathButton,
+  PathSheetBody,
+  type BoardBarProps,
+  type PhoneHeaderProps,
+} from "./PhoneHeader";
 import { PANEL_DEFAULT, PANEL_MIN, PANEL_STEP, usePanelWidth, type PanelWidth } from "./panelWidth";
 import {
-  AreaItem,
+  AreaList,
   ServerControls,
   ShowSwitches,
   Sidebar,
   ViewIcon,
-  visibleViews,
   type SidebarProps,
   type ViewName,
 } from "./Sidebar";
@@ -33,12 +53,23 @@ export interface ShellProps {
   phoneTitle: string;
   /** The page's own view options, first in the phone's filter sheet. */
   options?: ReactNode;
+  /** The focused node (Board pages, Tree isolate): its title opens details, its path a sheet. */
+  header?: PhoneHeaderProps;
+  /** Board pages: the one phone toolbar row (layout switch, Group or filter, Options). */
+  board?: BoardBarProps;
 }
 
 const PHONE_QUERY = "(max-width: 760px)";
 
+// One MediaQueryList for the page: calling `matchMedia` on every render is slow when styles are dirty.
+let phoneQuery: MediaQueryList | null = null;
+function phoneMql(): MediaQueryList {
+  phoneQuery ??= window.matchMedia(PHONE_QUERY);
+  return phoneQuery;
+}
+
 function subscribePhone(onChange: () => void): () => void {
-  const mq = window.matchMedia(PHONE_QUERY);
+  const mq = phoneMql();
   mq.addEventListener("change", onChange);
   return () => {
     mq.removeEventListener("change", onChange);
@@ -48,7 +79,7 @@ function subscribePhone(onChange: () => void): () => void {
 export function useIsPhone(): boolean {
   return useSyncExternalStore(
     subscribePhone,
-    () => window.matchMedia(PHONE_QUERY).matches,
+    () => phoneMql().matches,
     () => false,
   );
 }
@@ -59,76 +90,158 @@ export function phoneCaption(server: string | null | undefined, caption: string)
   return [server, updated].filter((s) => s).join(" · ");
 }
 
-/** One phone tab: a view link, or the Search button that opens find. */
-export type PhoneTab = { kind: "view"; view: ViewName; label: string } | { kind: "search" };
-
-/** The phone tab bar's tabs: the views, with Search before Tracked. */
-export function phoneTabs(views: readonly { view: ViewName; label: string }[]): PhoneTab[] {
-  const tabs: PhoneTab[] = views.map(({ view, label }) => ({ kind: "view", view, label }));
-  const at = tabs.findIndex((t) => t.kind === "view" && t.view === "tracked");
-  tabs.splice(at < 0 ? tabs.length : at, 0, { kind: "search" });
-  return tabs;
-}
-
-/** The phone tab bar: the sidebar's views plus Search, which opens the find overlay. */
+/** The phone tab bar: Tree, Board, Search, Tracked and More; Search opens find, More a sheet. */
 function TabBar({
   view,
   links,
   inert,
   searching,
+  moreOpen,
+  layout,
   onSearch,
+  onMore,
 }: Pick<SidebarProps, "view" | "links"> & {
   inert: boolean;
   searching: boolean;
+  moreOpen: boolean;
+  layout: BoardLayout;
   onSearch: (opener: HTMLButtonElement) => void;
+  onMore: () => void;
 }): ReactElement {
-  const tabs = phoneTabs(visibleViews(links, view));
+  const on = (v: ViewName) => v === view && !searching && !moreOpen;
+  const dot = moreDot(links, view);
   return (
-    <nav className="shell-tabs" aria-label="View" inert={inert} data-count={tabs.length}>
-      {tabs.map((tab) => {
-        if (tab.kind === "search") {
-          return (
-            <button
-              key="search"
-              type="button"
-              className={`shell-tab ${searching ? "on" : ""}`}
-              aria-haspopup="dialog"
-              aria-expanded={searching}
-              onClick={(e) => {
-                onSearch(e.currentTarget);
-              }}
-            >
-              <span className="view-icon" aria-hidden="true">
-                <Icon name="search" size="100%" />
-              </span>
-              Search
-            </button>
-          );
-        }
-        const { view: v, label } = tab;
-        const href = links[v];
-        const current = v === view && !searching;
-        if (href === null) {
-          return (
-            <span key={v} className="shell-tab" aria-disabled="true">
-              <ViewIcon view={v} />
-              {label}
-            </span>
-          );
-        }
-        return (
-          <a
-            key={v}
-            className={`shell-tab ${current ? "on" : ""}`}
-            href={href}
-            aria-current={v === view ? "page" : undefined}
-          >
-            <ViewIcon view={v} />
-            {label}
-          </a>
-        );
-      })}
+    <nav className="shell-tabs" aria-label="View" inert={inert} data-count={PHONE_TABS.length}>
+      <a
+        className={`shell-tab ${on("tree") ? "on" : ""}`}
+        href={links.tree}
+        aria-current={view === "tree" ? "page" : undefined}
+      >
+        <ViewIcon view="tree" />
+        Tree
+      </a>
+      <a
+        className={`shell-tab ${boardLayoutOf(view) && !searching && !moreOpen ? "on" : ""}`}
+        href={boardHref(links, layout)}
+        aria-current={boardLayoutOf(view) ? "page" : undefined}
+      >
+        <ViewIcon view="kanban" />
+        Board
+      </a>
+      <button
+        type="button"
+        className={`shell-tab ${searching ? "on" : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={searching}
+        onClick={(e) => {
+          onSearch(e.currentTarget);
+        }}
+      >
+        <span className="view-icon" aria-hidden="true">
+          <Icon name="search" size="100%" />
+        </span>
+        Search
+      </button>
+      <a
+        className={`shell-tab ${on("tracked") ? "on" : ""}`}
+        href={links.tracked}
+        aria-current={view === "tracked" ? "page" : undefined}
+      >
+        <ViewIcon view="tracked" />
+        Tracked
+      </a>
+      <button
+        type="button"
+        className={`shell-tab ${moreOn(view) && !searching ? "on" : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={moreOpen}
+        onClick={onMore}
+      >
+        <span className="view-icon" aria-hidden="true">
+          <Icon name="more" size="100%" />
+          {dot && <span className="tab-dot" aria-hidden="true" />}
+        </span>
+        More
+        {dot && <span className="sr-only"> (this node has a page)</span>}
+      </button>
     </nav>
+  );
+}
+
+/** The More sheet's rows: Agent, the node's own pages, then View options. */
+function MoreSheetBody({
+  view,
+  links,
+  onOptions,
+}: Pick<SidebarProps, "view" | "links"> & { onOptions: () => void }): ReactElement {
+  return (
+    <>
+      <div className="more-list">
+        {moreRows(links, view).map((r) => (
+          <a
+            key={r.view}
+            className={`more-row ${r.on ? "on" : ""}`}
+            href={r.href}
+            aria-current={r.on ? "page" : undefined}
+          >
+            <MoreRowBody icon={r.icon} label={r.label} description={r.description} />
+          </a>
+        ))}
+        {moreHasNoPages(links) && (
+          <span className="more-row" aria-disabled="true">
+            <MoreRowBody
+              icon="roadmap"
+              label="Roadmap"
+              description="This node has no roadmap or takeaway page"
+              chevron={false}
+            />
+          </span>
+        )}
+      </div>
+      <section aria-labelledby="more-settings">
+        <h3 id="more-settings" className="side-heading">
+          Settings
+        </h3>
+        <div className="more-list">
+          <button type="button" className="more-row" onClick={onOptions}>
+            <MoreRowBody
+              icon="options"
+              label="View options"
+              description="Areas, show done and dropped, server, versions"
+            />
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function MoreRowBody({
+  icon,
+  label,
+  description,
+  chevron = true,
+}: {
+  icon: IconName;
+  label: string;
+  description: string;
+  chevron?: boolean;
+}): ReactElement {
+  return (
+    <>
+      <span className="more-ic" aria-hidden="true">
+        <Icon name={icon} size="100%" />
+      </span>
+      <span className="more-text">
+        <span className="more-label">{label}</span>
+        <small>{description}</small>
+      </span>
+      {chevron && (
+        <span className="more-chev" aria-hidden="true">
+          <Icon name="chevron" size="100%" />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -148,9 +261,7 @@ function SheetSections({
           <h3 id="sheet-areas" className="side-heading">
             Areas
           </h3>
-          {sidebar.areas.map((area) => (
-            <AreaItem key={area.id} area={area} className="side-item side-area" />
-          ))}
+          <AreaList areas={sidebar.areas} className="side-item side-area" />
         </section>
       )}
       <section className="side-section side-show" aria-labelledby="sheet-show">
@@ -237,20 +348,44 @@ function PanelResizer({ pw }: { pw: PanelWidth }): ReactElement {
 }
 
 const SHEET_ID = "shell-filters";
+const MORE_ID = "shell-more";
 
 /**
  * The page frame. Desktop: sidebar | main | docked panel. Phone (≤ 760px): a top bar with
  * the logo, the title and a Filters button that opens the view options as a bottom sheet;
  * main; the panel as a bottom sheet; and a tab bar whose Search tab opens find full screen.
  */
-export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps): ReactElement {
+export function Shell({
+  sidebar,
+  main,
+  panel,
+  phoneTitle,
+  options,
+  header,
+  board,
+}: ShellProps): ReactElement {
   const phone = useIsPhone();
   const pw = usePanelWidth();
   const [sheetWanted, setSheetWanted] = useState(false);
   const [findWanted, setFindWanted] = useState(false);
+  const [moreWanted, setMoreWanted] = useState(false);
   const sheetOpen = phone && sheetWanted;
   const findOpen = phone && findWanted;
-  const covered = sheetOpen || findOpen;
+  const [pathWanted, setPathWanted] = useState(false);
+  const [optionsWanted, setOptionsWanted] = useState(false);
+  const [groupWanted, setGroupWanted] = useState(false);
+  const moreOpen = phone && moreWanted;
+  const pathOpen = phone && pathWanted && !!header;
+  const optionsOpen = phone && optionsWanted && !!board;
+  const groupOpen = phone && groupWanted && !!board?.group;
+  const covered = sheetOpen || findOpen || moreOpen || pathOpen || optionsOpen || groupOpen;
+
+  // The Board tab opens the layout used last; any Backlog or Kanban page (at any width) sets it.
+  const boardView = boardLayoutOf(sidebar.view);
+  useEffect(() => {
+    if (boardView) saveBoardLayout(boardView);
+  }, [boardView]);
+  const layout = boardView ?? loadBoardLayout();
 
   const findOpener = useRef<HTMLButtonElement | null>(null);
   const findLayer = useRef<HTMLDivElement>(null);
@@ -268,6 +403,9 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
   const closeSheet = () => {
     setSheetWanted(false);
   };
+  const closeMore = () => {
+    setMoreWanted(false);
+  };
   const closeFind = () => {
     setFindWanted(false);
   };
@@ -281,24 +419,59 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
           <BrandMark />
         </a>
         <div className="shell-title">
-          <span className="shell-title-text">{phoneTitle}</span>
-          <span className="shell-caption">
-            {phoneCaption(sidebar.serverName, sidebar.refresh.caption)}
-          </span>
+          {header ? (
+            <button
+              type="button"
+              className="shell-title-btn"
+              aria-label={`Open details for ${header.current.title}`}
+              onClick={() => {
+                header.onOpen(header.current.id);
+              }}
+            >
+              <span className="shell-title-text">{phoneTitle}</span>
+            </button>
+          ) : (
+            <span className="shell-title-text">{phoneTitle}</span>
+          )}
+          {header && header.path.length > 0 ? (
+            <PathButton
+              ancestors={header.path.map((c) => c.title)}
+              onClick={() => {
+                setPathWanted(true);
+              }}
+            />
+          ) : (
+            <span className="shell-caption">
+              {phoneCaption(sidebar.serverName, sidebar.refresh.caption)}
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          className="shell-icon"
-          aria-label="Filters"
-          title="Filters"
-          aria-expanded={sheetOpen}
-          aria-controls={SHEET_ID}
-          onClick={() => {
-            setSheetWanted(true);
-          }}
-        >
-          <Icon name="options" size="100%" />
-        </button>
+        {header?.onExit && (
+          <button
+            type="button"
+            className="shell-exit"
+            aria-label={header.exitLabel}
+            onClick={header.onExit}
+          >
+            <Icon name="close" size="16px" />
+            Exit
+          </button>
+        )}
+        {!board && (
+          <button
+            type="button"
+            className="shell-icon"
+            aria-label="Filters"
+            title="Filters"
+            aria-expanded={sheetOpen}
+            aria-controls={SHEET_ID}
+            onClick={() => {
+              setSheetWanted(true);
+            }}
+          >
+            <Icon name="options" size="100%" />
+          </button>
+        )}
       </header>
 
       <div className="shell-side">
@@ -306,6 +479,19 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
       </div>
 
       <main className="shell-main" inert={covered}>
+        {phone && board && (
+          <BoardToolbar
+            view={sidebar.view}
+            links={sidebar.links}
+            bar={board}
+            onGroup={() => {
+              setGroupWanted(true);
+            }}
+            onOptions={() => {
+              setOptionsWanted(true);
+            }}
+          />
+        )}
         {main}
       </main>
 
@@ -321,11 +507,90 @@ export function Shell({ sidebar, main, panel, phoneTitle, options }: ShellProps)
         links={sidebar.links}
         inert={covered}
         searching={findOpen}
+        moreOpen={moreOpen}
+        layout={layout}
         onSearch={(opener) => {
           findOpener.current = opener;
           setFindWanted(true);
         }}
+        onMore={() => {
+          setMoreWanted(true);
+        }}
       />
+
+      {phone && (
+        <BottomSheet
+          id={MORE_ID}
+          open={moreOpen}
+          title="More"
+          onClose={closeMore}
+          closeOn="a[href]"
+        >
+          <MoreSheetBody
+            view={sidebar.view}
+            links={sidebar.links}
+            onOptions={() => {
+              setMoreWanted(false);
+              setSheetWanted(true);
+            }}
+          />
+        </BottomSheet>
+      )}
+
+      {phone && header && (
+        <BottomSheet
+          open={pathOpen}
+          title="Where you are"
+          onClose={() => {
+            setPathWanted(false);
+          }}
+        >
+          <PathSheetBody
+            header={header}
+            onPick={(id) => {
+              setPathWanted(false);
+              header.onOpen(id);
+            }}
+          />
+        </BottomSheet>
+      )}
+
+      {phone && board?.group && (
+        <BottomSheet
+          open={groupOpen}
+          title="Group columns by"
+          onClose={() => {
+            setGroupWanted(false);
+          }}
+        >
+          <GroupSheetBody
+            group={board.group}
+            onPick={(v) => {
+              setGroupWanted(false);
+              board.group?.onChange(v);
+            }}
+          />
+        </BottomSheet>
+      )}
+
+      {phone && board && (
+        <BottomSheet
+          open={optionsOpen}
+          title="Options"
+          onClose={() => {
+            setOptionsWanted(false);
+          }}
+          closeOn="[data-close-sheet]"
+        >
+          <OptionsSheetBody
+            filters={board.filters}
+            onMore={() => {
+              setOptionsWanted(false);
+              setSheetWanted(true);
+            }}
+          />
+        </BottomSheet>
+      )}
 
       {phone && (
         <BottomSheet

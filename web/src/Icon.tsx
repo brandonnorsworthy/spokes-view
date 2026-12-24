@@ -39,7 +39,33 @@ const PATHS = {
       <path d="M6.5 13.6h3M7.2 15h1.6" />
     </>
   ),
+  // A small robot head: what the Agent view shows (what a model sees).
+  agent: (
+    <>
+      <rect x="2.5" y="4.5" width="11" height="8.5" rx="2.5" />
+      <path d="M5.8 8.6h.01M10.2 8.6h.01M8 2.2v2.3" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="3" y="7" width="10" height="7" rx="1.8" />
+      <path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" />
+    </>
+  ),
+  play: <path d="M5 3v10l8-5Z" />,
+  chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
   options: <path d="M2 3.5h12M4.5 8h7M7 12.5h2" />,
+  // Two sliders: the Options button of the phone's Board toolbar.
+  sliders: (
+    <>
+      <path d="M2 4h7M12 4h2M2 12h2M7 12h7" />
+      <circle cx="10.5" cy="4" r="1.5" />
+      <circle cx="5.5" cy="12" r="1.5" />
+    </>
+  ),
+  chevdown: <path d="m4 6 4 4 4-4" />,
+  check: <path d="m3 8.5 3 3 7-7" />,
+  dot: <circle cx="8" cy="8" r="3" />,
   more: (
     <>
       <circle cx="3" cy="8" r="0.8" />
@@ -68,6 +94,8 @@ const PATHS = {
       <path d="M5 6h6M5 9h6M5 12h3" />
     </>
   ),
+  star: <path d="m8 1.8 1.9 4 4.3.5-3.2 3 .9 4.3L8 11.6l-3.9 2 .9-4.3-3.2-3 4.3-.5Z" />,
+  pencil: <path d="m10.5 2.5 3 3-8 8L2 14l.5-3.5Z" />,
   focus: (
     <>
       <circle cx="8" cy="8" r="2.5" />

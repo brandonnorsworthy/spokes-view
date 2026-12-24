@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { fetchInfo } from "./api";
+import { loadInfo, peekInfo } from "./startupData";
 import { nudgeHelp, nudgeText } from "./docs";
 
 /** Where the tooltip sits, in viewport pixels: above its button, kept on screen. */
@@ -26,16 +26,22 @@ export function NudgeLine({
   /** Changes on every poll (the "Updated" caption). */
   tick: string;
 }): ReactElement | null {
-  const [got, setGot] = useState<{ name: string; on: boolean } | null>(null);
+  const [got, setGot] = useState<{ name: string; on: boolean } | null>(() => {
+    const cached = name ? peekInfo(name) : null;
+    return name && cached ? { name, on: cached.encourage_documents } : null;
+  });
   useEffect(() => {
     if (!name) return;
-    const ctl = new AbortController();
-    fetchInfo(name, ctl.signal)
+    let live = true;
+    // Shared with the other Nudge on the page: one request, ETag-revalidated.
+    loadInfo(name)
       .then((info) => {
-        setGot(info ? { name, on: info.encourage_documents } : null);
+        if (live) setGot(info ? { name, on: info.encourage_documents } : null);
       })
       .catch(() => undefined);
-    return () => ctl.abort();
+    return () => {
+      live = false;
+    };
   }, [name, tick]);
 
   const [hover, setHover] = useState(false);

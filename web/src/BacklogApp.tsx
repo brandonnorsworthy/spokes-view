@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -37,15 +38,19 @@ import type { MenuVia } from "./Graph";
 import { nextOnlyKeep } from "./nextOnly";
 import { revealNode } from "./reveal";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
-import { Shell } from "./Shell";
+import { Crumbs } from "./Crumbs";
+import { navigate } from "./router";
+import { Shell, useIsPhone } from "./Shell";
+import { activeSelectCount } from "./phoneHeader";
 import type { SidebarArea } from "./Sidebar";
 import { ROOT_ID } from "./treeStore";
-import type { SearchHit, Shown, ViewNode } from "./types";
+import type { NodeLink, SearchHit, Shown, ViewNode } from "./types";
 import { togglesForHit } from "./searchQuery";
 import { filterFrom, NODE_PARAM, replaceQuery, treeUrl, withFilter } from "./urlState";
 import { TypeRefinementChips } from "./TypeRefinementChips";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
+import { useWindowedList } from "./windowed";
 import { focusLinks } from "./viewFocus";
 
 interface Props {
@@ -75,6 +80,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     closeDetail,
   } = useSubtree(server, rootId);
   const areas = useAreas(server);
+  const phone = useIsPhone();
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const [filter, setFilter] = useState<RowFilter>(() => filterFrom(window.location.search));
   useEffect(() => {
@@ -83,6 +89,10 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   /** A row's actions, from a long-press or right-click, and where they open. */
   const [menu, setMenu] = useState<{ id: number; x: number; y: number; via: MenuVia } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = useCallback(
+    (id: number, x: number, y: number, via: MenuVia) => setMenu({ id, x, y, via }),
+    [],
+  );
 
   const outline = useMemo(() => (data ? buildOutline(data) : []), [data]);
   const keep = useMemo(
@@ -109,6 +119,15 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   const menuNode = menu ? nodesById.get(menu.id) : undefined;
   const today = data?.today ?? "";
   const filtering = isFiltering(filter);
+
+  const rowKeys = useMemo(() => rows.map((r) => r.node.id), [rows]);
+  const { enabled, items, bindList, bindRow, onFocus, onBlur, scrollToKey } = useWindowedList({
+    keys: rowKeys,
+    estimate: ROW_ESTIMATE,
+    overscanPx: OVERSCAN_PX,
+    pinnedKey: detail?.id,
+    keyOfElement: nodeKeyOf,
+  });
 
   const toggle = useCallback((id: number) => {
     setCollapsed((c) => {
@@ -157,7 +176,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
   const showOnTree = useCallback(
     (id: number, show: Shown) => {
       const href = server ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}` : "/";
-      window.location.assign(href);
+      navigate(href);
     },
     [server, nextOnly],
   );
@@ -170,11 +189,16 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
       }
       // Unfold the branches down to the row so it is drawn, then scroll to it and glow.
       setCollapsed((c) => new Set([...c].filter((x) => !row.ancestors.includes(x))));
-      revealNode(id);
+      revealNode(id, scrollToKey);
       openDetail(id);
     },
-    [outline, shown, openDetail, showOnTree],
+    [outline, shown, openDetail, showOnTree, scrollToKey],
   );
+  // A linked node outside the list opens its details here instead of leaving the page.
+  const openLink = (link: NodeLink): void => {
+    if (outline.some((r) => r.node.id === link.id)) jump(link.id);
+    else openDetail(link.id);
+  };
   // A search hit outside the list goes to the tree with the Show switches it needs.
   const pickHit = useCallback(
     (hit: SearchHit) => {
@@ -235,106 +259,138 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
     );
   } else {
     body = (
-      <ol className="backlog" aria-label="Backlog">
-        {rows.map((r) => (
-          <li key={r.node.id}>
-            <BacklogRow
-              server={server}
-              row={r}
-              today={today}
-              open={filtering || !collapsed.has(r.node.id)}
-              canToggle={r.hasRows && !filtering}
-              selected={detail?.id === r.node.id}
-              kids={childrenOf.get(r.node.id) ?? []}
-              onToggle={toggle}
-              onOpen={openDetail}
-              onMenu={(x, y, via) => setMenu({ id: r.node.id, x, y, via })}
-            />
-          </li>
-        ))}
+      <ol
+        className="backlog"
+        aria-label="Backlog"
+        ref={bindList}
+        onFocus={enabled ? onFocus : undefined}
+        onBlur={enabled ? onBlur : undefined}
+      >
+        {items.map((it) => {
+          if (it.kind === "spacer") {
+            return (
+              <li
+                key={it.key}
+                className="backlog-spacer"
+                aria-hidden="true"
+                style={{ height: it.height }}
+              />
+            );
+          }
+          const r = rows[it.index];
+          if (!r) return null;
+          return (
+            <li key={r.node.id} ref={bindRow(r.node.id)}>
+              <BacklogRow
+                server={server}
+                row={r}
+                today={today}
+                open={filtering || !collapsed.has(r.node.id)}
+                canToggle={r.hasRows && !filtering}
+                selected={detail?.id === r.node.id}
+                kids={childrenOf.get(r.node.id) ?? NO_KIDS}
+                onToggle={toggle}
+                onOpen={openDetail}
+                onMenu={openMenu}
+              />
+            </li>
+          );
+        })}
       </ol>
     );
   }
 
+  const selectFields = (
+    <>
+      <label className="filter">
+        <span className="sr-only">Type</span>
+        <select
+          value={filter.type}
+          onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value as RowFilter["type"] }))}
+        >
+          <option value="any">Any type</option>
+          {NODE_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {TYPE_LABEL[t]}
+            </option>
+          ))}
+          <option value="none">No type</option>
+        </select>
+      </label>
+      <label className="filter">
+        <span className="sr-only">Refinement</span>
+        <select
+          value={filter.refinement}
+          onChange={(e) =>
+            setFilter((f) => ({
+              ...f,
+              refinement: e.target.value as RowFilter["refinement"],
+            }))
+          }
+        >
+          <option value="any">Any refinement</option>
+          {REFINEMENTS.map((r) => (
+            <option key={r} value={r}>
+              {REFINEMENT_LABEL[r]}
+            </option>
+          ))}
+          <option value="none">No refinement</option>
+        </select>
+      </label>
+    </>
+  );
+  const foldButtons = (
+    <>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => setCollapsed(new Set())}
+        disabled={collapsed.size === 0 || filtering}
+      >
+        Expand all
+      </button>
+      <button type="button" className="btn" onClick={collapseAll} disabled={filtering || !data}>
+        Collapse all
+      </button>
+    </>
+  );
   const crumbs = data?.path ?? [];
   const main = (
     <>
-      <div className="bl-crumbs">
-        <span className="bl-path">
-          {crumbs.map((c) => c.title).join(" / ")}
-          {crumbs.length > 0 ? " /" : ""}
-        </span>
-        <strong title={rootNode?.title}>{rootNode?.title ?? spokeId(rootId)}</strong>
-        {data && (
-          <span className="bl-count mono">
-            {filtering
-              ? `${String(rows.length)} of ${String(total)} items`
-              : `${String(total)} items`}
-          </span>
-        )}
-      </div>
-      <div className="toolbar">
-        <label className="filter filter-text">
-          <span className="sr-only">Filter</span>
-          <input
-            type="search"
-            placeholder="Filter by title or SPOKE-N"
-            value={filter.text}
-            onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
-          />
-        </label>
-        <div className="toolbar-rest">
-          <label className="filter">
-            <span className="sr-only">Type</span>
-            <select
-              value={filter.type}
-              onChange={(e) =>
-                setFilter((f) => ({ ...f, type: e.target.value as RowFilter["type"] }))
-              }
-            >
-              <option value="any">Any type</option>
-              {NODE_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {TYPE_LABEL[t]}
-                </option>
-              ))}
-              <option value="none">No type</option>
-            </select>
-          </label>
-          <label className="filter">
-            <span className="sr-only">Refinement</span>
-            <select
-              value={filter.refinement}
-              onChange={(e) =>
-                setFilter((f) => ({
-                  ...f,
-                  refinement: e.target.value as RowFilter["refinement"],
-                }))
-              }
-            >
-              <option value="any">Any refinement</option>
-              {REFINEMENTS.map((r) => (
-                <option key={r} value={r}>
-                  {REFINEMENT_LABEL[r]}
-                </option>
-              ))}
-              <option value="none">No refinement</option>
-            </select>
-          </label>
-          <span className="toolbar-gap" />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setCollapsed(new Set())}
-            disabled={collapsed.size === 0 || filtering}
-          >
-            Expand all
-          </button>
-          <button type="button" className="btn" onClick={collapseAll} disabled={filtering || !data}>
-            Collapse all
-          </button>
-        </div>
-      </div>
+      {!phone && (
+        <>
+          <div className="bl-crumbs">
+            <Crumbs
+              path={crumbs}
+              current={{ id: rootId, title: rootNode?.title ?? spokeId(rootId) }}
+              onOpen={openDetail}
+            />
+            {data && (
+              <span className="bl-count mono">
+                {filtering
+                  ? `${String(rows.length)} of ${String(total)} items`
+                  : `${String(total)} items`}
+              </span>
+            )}
+          </div>
+          <div className="toolbar">
+            <label className="filter filter-text">
+              <span className="sr-only">Filter</span>
+              <input
+                type="search"
+                placeholder="Filter by title or SPOKE-N"
+                value={filter.text}
+                onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
+              />
+            </label>
+            <div className="toolbar-rest">
+              {selectFields}
+              <span className="toolbar-gap" />
+              {foldButtons}
+            </div>
+          </div>
+        </>
+      )}
       {(refreshError ?? data?.truncated) && (
         <div className={`notice ${refreshError ? "warn" : ""}`} role="status">
           {refreshError ??
@@ -372,6 +428,7 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
         onToggle={toggle}
         onClose={closeDetail}
         onSelect={openDetail}
+        onOpenLink={openLink}
         onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer" })}
       />
     ) : null;
@@ -412,11 +469,42 @@ export function BacklogApp({ server, rootId }: Props): ReactElement {
       main={main}
       panel={panel}
       phoneTitle={rootNode?.title ?? "Backlog"}
+      header={{
+        path: crumbs,
+        current: { id: rootId, title: rootNode?.title ?? spokeId(rootId) },
+        onOpen: openDetail,
+      }}
+      board={{
+        search: {
+          value: filter.text,
+          placeholder: `Filter ${String(total)} items`,
+          onChange: (text) => setFilter((f) => ({ ...f, text })),
+        },
+        filters: (
+          <>
+            <div className="sheet-fields">{selectFields}</div>
+            <div className="sheet-btns" data-close-sheet>
+              {foldButtons}
+            </div>
+          </>
+        ),
+        activeCount: activeSelectCount(filter),
+      }}
     />
   );
 }
 
-function BacklogRow({
+const NO_KIDS: ViewNode[] = [];
+/** A row is one control tall; long lists draw about a screen and a half either side. */
+const ROW_ESTIMATE = 36;
+const OVERSCAN_PX = 1400;
+
+/** The node id of the backlog row holding `el`, as a windowing key. */
+function nodeKeyOf(el: Element): string | null {
+  return el.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? null;
+}
+
+const BacklogRow = memo(function BacklogRow({
   server,
   row,
   today,
@@ -437,11 +525,13 @@ function BacklogRow({
   kids: ViewNode[];
   onToggle: (id: number) => void;
   onOpen: (id: number) => void;
-  /** A long-press or right-click on the row, at a point in viewport pixels. */
-  onMenu: (x: number, y: number, via: MenuVia) => void;
+  /** A long-press or right-click on a row, at a point in viewport pixels. */
+  onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
-  const menu = useNodeMenu(onMenu);
   const n = row.node;
+  const menu = useNodeMenu(
+    useCallback((x: number, y: number, via: MenuVia) => onMenu(n.id, x, y, via), [onMenu, n.id]),
+  );
   const ms = markers(n, today);
   const prio = n.effective_priority;
   const due = dueText(n, today);
@@ -452,7 +542,7 @@ function BacklogRow({
       data-row-id={n.id}
       data-node-id={n.id}
       data-status={n.status}
-      style={{ paddingLeft: `${row.depth * 1.25 + 0.4}rem`, "--depth": row.depth } as CSSProperties}
+      style={{ "--depth": row.depth } as CSSProperties}
     >
       {canToggle ? (
         <button
@@ -503,7 +593,7 @@ function BacklogRow({
       <DocIndicators node={n} server={server} className="row-docs" />
     </div>
   );
-}
+});
 
 function ProgressRing({ done, total }: { done: number; total: number }): ReactElement {
   const frac = total > 0 ? Math.min(done / total, 1) : 0;

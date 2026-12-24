@@ -14,6 +14,7 @@ import { clock, spokeId } from "./format";
 import { initialView, persistView, type Prefs } from "./prefs";
 import { kanbanUrl } from "./kanban";
 import { togglesForHit } from "./searchQuery";
+import { navigate } from "./router";
 import { Shell } from "./Shell";
 import type { DocKind, SearchHit } from "./types";
 import { NODE_PARAM, treeUrl, type DocRoute } from "./urlState";
@@ -30,10 +31,7 @@ import { focusLinks } from "./viewFocus";
  */
 export function DocApp({ server }: { server: string | null }): ReactElement {
   const route = useDocRoute();
-  // Back to a URL that is not a page: leave for the tree.
-  useEffect(() => {
-    if (!route) window.location.reload();
-  }, [route]);
+  // Back to a URL that is not a page renders nothing here: the router has already swapped the page.
   return route ? <DocView server={server} route={route} /> : <></>;
 }
 
@@ -54,10 +52,7 @@ function DocView({ server, route }: { server: string | null; route: DocRoute }):
 
   const jump = useCallback(
     (nodeId: number) => {
-      if (server)
-        window.location.assign(
-          `${treeUrl(server, shown, nextOnly)}&${NODE_PARAM}=${String(nodeId)}`,
-        );
+      if (server) navigate(`${treeUrl(server, shown, nextOnly)}&${NODE_PARAM}=${String(nodeId)}`);
     },
     [server, shown, nextOnly],
   );
@@ -65,7 +60,7 @@ function DocView({ server, route }: { server: string | null; route: DocRoute }):
     (hit: SearchHit) => {
       if (!server) return;
       const show = togglesForHit(hit, shown) ?? shown;
-      window.location.assign(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
+      navigate(`${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(hit.id)}`);
     },
     [server, shown, nextOnly],
   );

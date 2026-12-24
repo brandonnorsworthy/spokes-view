@@ -325,21 +325,24 @@ input[type="text"]:hover {
   padding: 0 var(--sp-5);
   border-bottom: 1px solid var(--line);
 }
-.tree-crumb {
-  color: var(--muted);
-  font-size: var(--fs-sm);
+.tree-bar .crumbs-nav {
+  flex: 1 1 0;
+  /* the trail keeps a readable width; the buttons wrap to a second row before it is squeezed */
+  min-width: min(16rem, 100%);
+}
+.tree-bar {
+  flex-wrap: wrap;
+  row-gap: var(--sp-2);
+  padding-block: var(--sp-2);
+}
+.tree-bar.isolating .tree-bar-gap {
+  flex: 0 0 0;
 }
 .tree-bar-gap {
   flex: 1 1 auto;
 }
 .tree-main {
   flex: 1 1 auto;
-}
-@media (max-width: 760px) {
-  /* the phone top bar carries the title; expanding happens per branch */
-  .tree-bar {
-    display: none;
-  }
 }
 
 .message {
@@ -477,4 +480,12 @@ input[type="text"]:hover {
   textarea {
     font-size: max(16px, 1em) !important;
   }
+}
+
+.route-pending {
+  min-height: 100vh;
+}
+
+.shell-main:focus {
+  outline: none;
 }

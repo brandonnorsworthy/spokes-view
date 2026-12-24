@@ -48,6 +48,8 @@ async fn file(Path(path): Path<String>) -> Response {
             &path,
             "public, max-age=31536000, immutable",
         ),
+        // Icons are not hashed but rarely change: a day, so a title change doesn't refetch them.
+        Some(f) if is_icon(&path) => with_type(f.data.into_owned(), &path, "public, max-age=86400"),
         Some(f) => with_type(f.data.into_owned(), &path, "no-cache"),
         None => (
             StatusCode::NOT_FOUND,
@@ -56,6 +58,10 @@ async fn file(Path(path): Path<String>) -> Response {
         )
             .into_response(),
     }
+}
+
+fn is_icon(path: &str) -> bool {
+    matches!(path.rsplit('.').next(), Some("svg" | "png" | "ico"))
 }
 
 fn with_type(body: Vec<u8>, path: &str, cache: &'static str) -> Response {

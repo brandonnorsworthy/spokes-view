@@ -10,6 +10,7 @@ import {
   missingChildren,
   needsFetch,
   ROOT_ID,
+  rooted,
 } from "./treeStore";
 import type { TreeResponse, ViewNode } from "./types";
 
@@ -251,5 +252,20 @@ describe("fullExpansion beneath one node", () => {
     const plan = fullExpansion(store, 2, 2);
     expect([...plan.expanded]).toEqual([2]);
     expect(plan.limited).toBe(true);
+  });
+});
+
+describe("rooted", () => {
+  it("needs every level up to the root, not just the node", () => {
+    const top = slice(1, [node(1, null), node(2, 1)]);
+    const alone = slice(8, [node(8, 7), node(9, 8)]);
+    const gap = buildStore([top, alone]);
+    expect(rooted(gap, 1)).toBe(true);
+    expect(rooted(gap, 2)).toBe(true);
+    expect(gap.nodes.has(9)).toBe(true);
+    expect(rooted(gap, 9)).toBe(false);
+    expect(rooted(gap, 77)).toBe(false);
+    const joined = buildStore([top, slice(2, [node(2, 1), node(7, 2), node(8, 7)]), alone]);
+    expect(rooted(joined, 9)).toBe(true);
   });
 });
