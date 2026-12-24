@@ -11,21 +11,6 @@
   font-size: var(--fs-sm);
   min-width: 0;
 }
-.bl-path {
-  flex: 0 1000 auto; /* the path gives up its space first, then the title */
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.bl-crumbs strong {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .bl-count {
   flex: none;
   font-family: var(--font-mono);
@@ -110,6 +95,7 @@
   gap: 0.2rem;
   box-sizing: border-box;
   height: var(--ctl-h);
+  padding-left: calc(var(--depth) * var(--indent) + 0.4rem);
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--row-accent);
   /* one 1px guide per indent level, drawn from --depth */
@@ -202,33 +188,43 @@
 }
 
 @media (max-width: 760px) {
-  .bl-crumbs {
-    height: auto;
-    min-height: 44px;
-    padding: 0 var(--sp-3);
-  }
-  .toolbar {
-    flex-wrap: wrap;
-    height: auto;
-    gap: var(--sp-1);
-    padding: var(--sp-1) var(--sp-2);
-  }
-  .toolbar-gap {
-    display: none;
-  }
-  .toolbar .filter-text {
-    flex: 0 0 100%;
-    max-width: none;
-  }
-  .toolbar-rest {
-    display: flex;
-    flex: 0 0 100%;
-    gap: var(--sp-2);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
   .backlog {
     padding: 0.4rem 0.4rem 1.5rem;
+  }
+  /* The title comes first: up to two lines, with the chips on a line under it. Rows grow to fit
+     (the window measures real heights) and each level indents less so deep rows keep their width. */
+  .backlog .row {
+    --indent: 0.7rem;
+    height: auto;
+    min-height: var(--ctl-h);
+  }
+  .backlog .row-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.5rem;
+    row-gap: 0.15rem;
+    align-content: center;
+    align-items: center;
+    padding-top: 0.35rem;
+    padding-bottom: 0.35rem;
+  }
+  .backlog .row-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  .backlog .row-meta {
+    grid-column: 2;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  /* nothing but the hidden id and date: no empty second line */
+  .backlog .row-meta:not(:has(> :not(.mono, .muted))) {
+    display: none;
   }
   .backlog .row-meta .mono,
   .backlog .row-meta .muted {
@@ -256,4 +252,11 @@
     animation: none;
     outline: 3px solid var(--accent);
   }
+}
+
+/* stands in for the rows a long list is not drawing (see windowed.ts) */
+.backlog-spacer {
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
 }

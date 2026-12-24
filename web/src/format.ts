@@ -1,4 +1,4 @@
-import type { NodeType, Refinement, Status, ViewNode } from "./types";
+import type { NodeLink, NodeType, Refinement, Status, ViewNode } from "./types";
 
 export const STATUS_LABEL: Record<Status, string> = {
   open: "open",
@@ -172,6 +172,12 @@ export const MARKER_LEGEND: readonly Marker[] = [
     title: "Waiting on you: an agent asked a question",
   },
   { key: "answered", glyph: "↩", cls: "m-waiting", title: "Answered, ready for an agent" },
+  {
+    key: "blocked",
+    glyph: "⊘",
+    cls: "m-blocked",
+    title: "Blocked: waits on something unfinished",
+  },
   { key: "overdue", glyph: "◷", cls: "m-alert", title: "Overdue" },
   { key: "due", glyph: "◷", cls: "m-due", title: "Due within 7 days (or today)" },
   { key: "later", glyph: "◷", cls: "m-muted", title: "Has a later due date" },
@@ -182,6 +188,12 @@ export const MARKER_LEGEND: readonly Marker[] = [
     title: "Deferred (hidden from next until a date)",
   },
   { key: "repeat", glyph: "↻", cls: "m-muted", title: "Repeats" },
+  {
+    key: "linked",
+    glyph: "⇄",
+    cls: "m-linked",
+    title: "Linked to other items (with how many, when more than one)",
+  },
   { key: "notes", glyph: "✎", cls: "m-muted", title: "Has notes" },
 ];
 
@@ -200,6 +212,7 @@ export function markers(n: ViewNode, today: string): Marker[] {
     out.push({ ...legend("waiting"), title: `Waiting on you: ${n.waiting_on ?? ""}` });
   }
   if (n.answered) out.push(legend("answered"));
+  out.push(...linkMarkers(n).filter((m) => m.key === "blocked"));
   const due = dueState(n, today);
   if (due === "overdue") out.push({ ...legend("overdue"), title: dueText(n, today) ?? "" });
   if (n.is_next) out.push(legend("next"));
@@ -213,7 +226,37 @@ export function markers(n: ViewNode, today: string): Marker[] {
   if (n.deferred)
     out.push({ ...legend("deferred"), title: `Deferred until ${n.defer_until ?? ""}` });
   if (n.repeat) out.push({ ...legend("repeat"), title: `Repeats ${n.repeat}` });
+  out.push(...linkMarkers(n).filter((m) => m.key === "linked"));
   if (n.has_notes) out.push(legend("notes"));
+  return out;
+}
+
+/** `SPOKE-9 AI Workspace, SPOKE-12 Backups and 2 more`: what a marker's tooltip names. */
+function linkNames(links: readonly NodeLink[]): string {
+  const names = links.slice(0, 3).map((l) => `${spokeId(l.id)} ${clip(l.title, 60)}`);
+  const more = links.length - names.length;
+  return names.join(", ") + (more > 0 ? ` and ${String(more)} more` : "");
+}
+
+/** The blocked and linked markers alone, for places that show no others (tracked tiles). */
+export function linkMarkers(n: ViewNode): Marker[] {
+  const out: Marker[] = [];
+  const links = n.links ?? [];
+  if (n.blocked) {
+    const by = links.filter(
+      (l) => l.direction === "blocked_by" && l.status !== "done" && l.status !== "dropped",
+    );
+    out.push({
+      ...legend("blocked"),
+      title: by.length > 0 ? `Blocked by ${linkNames(by)}` : "Blocked through something above it",
+    });
+  }
+  if (links.length > 0)
+    out.push({
+      ...legend("linked"),
+      glyph: links.length > 1 ? `⇄${String(links.length)}` : "⇄",
+      title: `Linked to ${linkNames(links)}`,
+    });
   return out;
 }
 

@@ -17,6 +17,7 @@ import {
   withIsolate,
   withNext,
   withShown,
+  withOnlyServer,
 } from "./urlState";
 
 describe("shown in the URL", () => {
@@ -204,5 +205,22 @@ describe("focus in the URL", () => {
     expect(focusTreeUrl("Home", 96, { done: true, dropped: false }, true)).toBe(
       "/?server=Home&done=1&next=1&isolate=96",
     );
+  });
+});
+
+describe("withOnlyServer", () => {
+  it("adds the only configured server", () => {
+    expect(withOnlyServer("?kanban=2152", ["Dev"])).toBe("?kanban=2152&server=Dev");
+    expect(withOnlyServer("", ["Home"])).toBe("?server=Home");
+  });
+  it("leaves a link that names a server alone", () => {
+    expect(withOnlyServer("?server=Dev&kanban=1", ["Dev"])).toBeNull();
+  });
+  it("keeps the current behaviour with none or several servers", () => {
+    expect(withOnlyServer("?kanban=1", [])).toBeNull();
+    expect(withOnlyServer("?kanban=1", ["A", "B"])).toBeNull();
+  });
+  it("treats an empty server= as missing", () => {
+    expect(withOnlyServer("?server=&tracked=1", ["Dev"])).toBe("?server=Dev&tracked=1");
   });
 });

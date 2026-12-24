@@ -1,0 +1,1 @@
+Nothing unfinished under SPOKE-2148 Feature: clickable breadcrumb trail in Spokes View — every crumb opens its node's detail, including the focused node. Add a task with add.

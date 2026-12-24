@@ -74,46 +74,6 @@
   align-items: flex-start;
   gap: 0.5rem;
 }
-.crumbs {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  row-gap: 2px;
-  line-height: 1.4;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-.crumbs > span {
-  display: inline-flex;
-  min-width: 0;
-}
-.crumb {
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  color: var(--muted);
-  cursor: pointer;
-}
-.crumb:hover,
-.crumb:focus-visible {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.crumb-sep {
-  flex: none;
-  white-space: pre;
-}
-.crumbs > span:last-child .crumb-sep {
-  display: none;
-}
 .link {
   background: none;
   border: none;
@@ -295,6 +255,27 @@ button.dp-next:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A linked node: its title over its ID, since it usually sits in another branch. */
+.dp-links {
+  margin: 0 0 var(--sp-3);
+}
+.dp-link-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dp-link-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.dp-link-id {
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
 /* An area child: a small pill like the tree's, filled for a top-level area, outlined in
    the area's colour (--pill, set inline) for a nested one. */

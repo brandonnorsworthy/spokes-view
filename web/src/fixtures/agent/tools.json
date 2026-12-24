@@ -1,0 +1,159 @@
+{
+  "rev": 8075,
+  "version": "0.44.0",
+  "time_zone": "America/Chicago",
+  "today": "2026-12-19",
+  "instructions": "Spokes is one tree of to-dos. IDs look like SPOKE-12 (a bare 12 also works). The",
+  "tools": [
+    {
+      "name": "claim",
+      "description": "Take a task before working on it: it leaves next for everyone else until you finish (set_status done), release or ask. The lease (default 60 min) renews with every write you make on it. Refused only if another agent holds that same task; claims above or below it do not block it. Claiming a task with open children names them: claim the one you are working on too.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent": {
+            "description": "Your agent label, the same one for the whole session (e.g. \"opus-red\").",
+            "type": "string"
+          },
+          "id": {
+            "description": "The task to take, e.g. \"SPOKE-12\".",
+            "type": "string"
+          },
+          "lease_minutes": {
+            "description": "How long the claim lasts without activity (default 60, max 1440). Any write you make on the task or beneath it renews it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          }
+        },
+        "required": ["id", "agent"],
+        "type": "object"
+      },
+      "read_only": false
+    },
+    {
+      "name": "next",
+      "description": "What to work on next, one line per work item: what needs the user, the focus list, what is due or overdue, then open work by priority level, and a few stale items. Use scope to look under one node, type or refinement to filter.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "description": "Max lines (default 5), not counting up to 3 stale nudges.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "refinement": {
+            "description": "Only nodes at this refinement (e.g. ready).",
+            "type": ["string", "null"]
+          },
+          "scope": {
+            "description": "Only look under this node, e.g. \"SPOKE-3\". Omit for everything.",
+            "type": ["string", "null"]
+          },
+          "type": {
+            "description": "Only nodes of this type (bug, feature, chore, idea, epic, spike).",
+            "type": ["string", "null"]
+          }
+        },
+        "type": "object"
+      },
+      "read_only": true
+    },
+    {
+      "name": "recent",
+      "description": "The most recently added nodes, newest first, by creation time, each with id, title, path and when it was added. Use for \"the last thing I added\" or \"start the spoke I just added\", then claim or get the id.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "include_done": {
+            "description": "Also list done and dropped nodes (default false).",
+            "type": ["boolean", "null"]
+          },
+          "limit": {
+            "description": "Max results (default 10, up to 50).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "scope": {
+            "description": "Only look under this node, e.g. \"SPOKE-3\". Omit for everything.",
+            "type": ["string", "null"]
+          }
+        },
+        "type": "object"
+      },
+      "read_only": true
+    },
+    {
+      "name": "search",
+      "description": "Find nodes by keywords. Pass several at once as alternatives (\"server homelab nas proxmox\"): names, synonyms, likely spellings. Tolerates typos. A node id (958, SPOKE-958) puts that node first. Each result shows its path (last 3 ancestors with ids, long titles cut; full_paths for all, uncut). Nodes matching more of the rarer words rank first and much weaker matches are left out (match: \"any\" for all, \"all\" to need every word). Search before adding. type, refinement and tracked filter; with an empty query they list every match. To find leftover work, filter by state (stalled, claimed, in_progress, waiting, open, children_done, under_closed, blocked), claimed_by or untouched_days: it also lists tasks under held or waiting parents, with the holder and claim expiry.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "claimed_by": {
+            "description": "Only tasks this agent label holds: claimed, stalled or waiting.",
+            "type": ["string", "null"]
+          },
+          "full_paths": {
+            "description": "Show every ancestor in each result's path (default: the last 3, with ids).",
+            "type": ["boolean", "null"]
+          },
+          "include_done": {
+            "description": "Also find done and dropped nodes (default false).",
+            "type": ["boolean", "null"]
+          },
+          "limit": {
+            "description": "Max results (default 10).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "match": {
+            "description": "How keywords combine: \"best\" (default: any keyword, much weaker matches left out), \"any\" (every node matching any keyword) or \"all\" (only nodes matching every keyword).",
+            "type": ["string", "null"]
+          },
+          "offset": {
+            "description": "Skip this many results, for the next page (default 0); the reply says which offset comes next.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "query": {
+            "default": "",
+            "description": "Several keywords at once, matched as alternatives: names, synonyms, likely misspellings, e.g. \"server homelab nas proxmox\". Leave it out to list every match of a filter.",
+            "type": "string"
+          },
+          "refinement": {
+            "description": "Only nodes at this refinement (e.g. ready).",
+            "type": ["string", "null"]
+          },
+          "scope": {
+            "description": "Only search under this node, e.g. \"SPOKE-3\". Omit for everything.",
+            "type": ["string", "null"]
+          },
+          "state": {
+            "description": "Only unfinished tasks in this state: \"stalled\" (the claim ran out), \"claimed\" (live claim), \"in_progress\" (both), \"waiting\" (on the user), \"open\" (nobody holds it), \"children_done\" (nothing open beneath it, a subtask done, itself unfinished), \"under_closed\" (unfinished under a done or dropped task) or \"blocked\" (waiting on an unfinished blocker, its own or a parent's).",
+            "type": ["string", "null"]
+          },
+          "tracked": {
+            "description": "true = only tracked nodes (with an empty query, every tracked node).",
+            "type": ["boolean", "null"]
+          },
+          "type": {
+            "description": "Only nodes of this type (bug, feature, chore, idea, epic, spike).",
+            "type": ["string", "null"]
+          },
+          "untouched_days": {
+            "description": "Only unfinished, not deferred tasks with no activity on or beneath them for at least this many days.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          }
+        },
+        "type": "object"
+      },
+      "read_only": true
+    }
+  ]
+}

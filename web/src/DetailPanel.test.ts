@@ -122,6 +122,20 @@ describe("DetailPanel", () => {
     }
   });
 
+  it("shows the links and why a blocked node is blocked", () => {
+    const d = detailOf(node({ ...parent, blocked: true }));
+    if (d.data) {
+      d.data.links = [
+        { id: 39, title: "First this", status: "open", type: "blocks", direction: "blocked_by" },
+      ];
+    }
+    const html = render({ detail: d });
+    for (const part of ["Blocked by", "First this", "waiting on SPOKE-39"]) {
+      expect(html).toContain(part);
+    }
+    expect(render()).not.toContain("Blocked");
+  });
+
   it("shows the refinement chip only when the node has one", () => {
     const none = render({ detail: detailOf(node({ ...parent, refinement: null })) });
     expect(none).toContain("status-chip");

@@ -9,6 +9,7 @@ pub mod assets;
 pub mod config;
 pub mod doc;
 pub mod upstream;
+pub mod versions;
 
 use std::future::Future;
 use std::time::Instant;
@@ -19,6 +20,7 @@ use axum::http::{HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
+use tower_http::compression::CompressionLayer;
 
 use crate::config::Config;
 
@@ -31,6 +33,16 @@ pub fn app(config: &Config) -> anyhow::Result<Router> {
         .nest("/api", api::router(state))
         .merge(assets::router())
         .layer(middleware::from_fn(security_headers))
+        // Skips anything that already has a Content-Encoding (the API passthrough), small
+        // bodies and 304s. Level 5: brotli's default level is far too slow to run per request.
+        .layer(
+            CompressionLayer::new()
+                .quality(tower_http::CompressionLevel::Precise(5))
+                .gzip(true)
+                .br(true)
+                .no_deflate()
+                .no_zstd(),
+        )
         .layer(middleware::from_fn(log_request)))
 }
 

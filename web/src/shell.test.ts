@@ -1,43 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { trapTarget } from "./BottomSheet";
-import { phoneCaption, phoneTabs } from "./Shell";
+import { phoneCaption } from "./Shell";
 import { VIEWS, visibleViews } from "./Sidebar";
 
-describe("phoneTabs", () => {
-  const none = { roadmap: null, takeaway: null };
-  const labelsOf = (views: typeof VIEWS) =>
-    phoneTabs(views).map((t) => (t.kind === "search" ? "Search" : t.label));
+describe("visibleViews", () => {
+  const labels = (r: string | null, t: string | null, v: Parameters<typeof visibleViews>[1]) =>
+    visibleViews({ roadmap: r, takeaway: t }, v).map((x) => x.label);
 
-  it("puts Search between Kanban and Tracked", () => {
-    expect(labelsOf(visibleViews(none, "tree"))).toEqual([
-      "Tree",
-      "Backlog",
-      "Kanban",
-      "Search",
-      "Tracked",
-    ]);
-  });
-
-  it("adds Roadmap and Takeaway when the focused node has such a page", () => {
-    expect(labelsOf(visibleViews({ roadmap: "/r", takeaway: null }, "tree"))).toEqual([
-      "Tree",
-      "Backlog",
-      "Kanban",
-      "Roadmap",
-      "Search",
-      "Tracked",
-    ]);
-    expect(labelsOf(visibleViews({ roadmap: "/r", takeaway: "/t" }, "tree"))).toContain("Takeaway");
+  it("lists Roadmap and Takeaway only when the focus has them", () => {
+    expect(labels(null, null, "tree")).toEqual(["Tree", "Backlog", "Kanban", "Tracked", "Agent"]);
+    expect(labels("/r", "/t", "tree")).toContain("Roadmap");
+    expect(labels("/r", "/t", "tree")).toContain("Takeaway");
   });
 
   it("keeps the open page's entry even before it is known to exist", () => {
-    expect(labelsOf(visibleViews(none, "takeaway"))).toContain("Takeaway");
-    expect(labelsOf(visibleViews(none, "takeaway"))).not.toContain("Roadmap");
-  });
-
-  it("appends Search when there is no Tracked view", () => {
-    const tabs = phoneTabs([{ view: "tree", label: "Tree" }]);
-    expect(tabs.map((t) => t.kind)).toEqual(["view", "search"]);
+    expect(labels(null, null, "takeaway")).toContain("Takeaway");
+    expect(labels(null, null, "takeaway")).not.toContain("Roadmap");
   });
 });
 
@@ -50,6 +28,7 @@ describe("VIEWS", () => {
       ["roadmap", "roadmap"],
       ["takeaway", "takeaway"],
       ["tracked", "tracked"],
+      ["agent", "agent"],
     ]);
   });
 });

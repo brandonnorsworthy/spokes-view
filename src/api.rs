@@ -3,6 +3,8 @@
 //! answer through (with its ETag, and a 304 when the browser's tag is still current).
 //!
 //! - `GET /api/servers`: the configured names, each probed for status and version.
+//! - `GET /api/versions`: this Spokes View's version, each configured server's version, and the
+//!   newest GitHub release of both repos with an up-to-date / outdated status (`versions.rs`).
 //! - `GET /api/servers/{name}/tree?root=&depth=&include_closed=&include_dropped=`: a tree slice.
 //! - `GET /api/servers/{name}/nodes/{id}?include_closed=&include_dropped=`: one node with notes.
 //!
@@ -17,9 +19,15 @@
 //! - `GET /api/servers/{name}/info`: the server's settings, e.g. whether document nudges are on
 //!   (Spokes 0.43.0+).
 //!
+//! - `GET /api/servers/{name}/tools`: the MCP tools as a model sees them (name, description,
+//!   input schema, read-only flag), plus the server's instructions (Spokes 0.45.0+).
+//! - `GET /api/servers/{name}/tools/{tool}?args=`: runs one of the five read tools (`get`,
+//!   `guide`, `next`, `recent`, `search`) with `args`, a JSON object of at most 4096 bytes, and
+//!   returns the reply text exactly as an MCP `tools/call` would. Any other tool is a 404.
+//!
 //! Errors are `{"error": "...", "code": "..."}` with `code` one of `bad_request`,
 //! `unknown_server`, `not_found`, `unreachable`, `too_old`, `history_unsupported`, `tracked_unsupported`,
-//! `search_unsupported`, `documents_unsupported`, `upstream_error`.
+//! `search_unsupported`, `documents_unsupported`, `tools_unsupported`, `upstream_error`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,6 +43,7 @@ use serde::Serialize;
 
 use crate::config::{Config, Server};
 use crate::upstream::{self, Passthrough, UpstreamError};
+use crate::versions::{self, CACHE_TTL, Repo, UpdateChecker, VersionInfo};
 
 /// Deepest slice Spokes serves.
 pub const MAX_DEPTH: i64 = 10;
@@ -47,6 +56,7 @@ pub const MAX_ID: i64 = (1 << 53) - 1;
 pub struct AppState {
     servers: Arc<Vec<Server>>,
     client: reqwest::Client,
+    updates: Arc<UpdateChecker>,
 }
 
 impl AppState {
@@ -54,6 +64,11 @@ impl AppState {
         Ok(AppState {
             servers: Arc::new(config.servers.clone()),
             client: upstream::client()?,
+            updates: Arc::new(UpdateChecker::new(
+                config.update_check,
+                &config.github_api,
+                CACHE_TTL,
+            )),
         })
     }
 
@@ -78,12 +93,15 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/servers", get(servers))
+        .route("/versions", get(versions))
         .route("/servers/{name}/tree", get(tree))
         .route("/servers/{name}/nodes/{id}", get(node))
         .route("/servers/{name}/history", get(history))
         .route("/servers/{name}/tracked", get(tracked))
         .route("/servers/{name}/search", get(search))
         .route("/servers/{name}/info", get(info))
+        .route("/servers/{name}/tools", get(tools))
+        .route("/servers/{name}/tools/{tool}", get(run_tool))
         .route(
             "/servers/{name}/nodes/{id}/documents/{kind}",
             get(doc_versions),
@@ -332,12 +350,8 @@ struct ServerList {
     servers: Vec<ServerEntry>,
 }
 
-async fn servers(
-    State(state): State<AppState>,
-    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
-) -> Result<Response, ApiError> {
-    params(query, &[])?;
-    // Probe every server at once, so one slow server costs one timeout, not several.
+/// Probes every server at once, so one slow server costs one timeout, not several.
+async fn probe_all(state: &AppState) -> Vec<upstream::Probe> {
     let handles: Vec<_> = state
         .servers
         .iter()
@@ -354,6 +368,21 @@ async fn servers(
             message: Some("internal error".into()),
         }));
     }
+    results
+}
+
+fn no_store(mut res: Response) -> Response {
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+async fn servers(
+    State(state): State<AppState>,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    params(query, &[])?;
+    let results = probe_all(&state).await;
     let servers = state
         .servers
         .iter()
@@ -365,10 +394,62 @@ async fn servers(
             message: p.message,
         })
         .collect();
-    let mut res = Json(ServerList { servers }).into_response();
-    res.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(res)
+    Ok(no_store(Json(ServerList { servers }).into_response()))
+}
+
+#[derive(Serialize)]
+struct NamedVersion {
+    name: String,
+    #[serde(flatten)]
+    info: VersionInfo,
+}
+
+#[derive(Serialize)]
+struct VersionsResponse {
+    view: VersionInfo,
+    servers: Vec<NamedVersion>,
+    checked_at: Option<String>,
+    update_check: bool,
+}
+
+/// This binary's version, each server's version (the same probe as `/api/servers`) and the
+/// newest release of both repos, from the cache in `versions.rs`. Never an error: anything
+/// unknown is `null` with status `unknown`.
+async fn versions(
+    State(state): State<AppState>,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    params(query, &[])?;
+    let (probes, view_latest, spokes_latest) = tokio::join!(
+        probe_all(&state),
+        state.updates.latest(&state.client, Repo::View),
+        state.updates.latest(&state.client, Repo::Spokes),
+    );
+    let servers = state
+        .servers
+        .iter()
+        .zip(probes)
+        .map(|(s, p)| NamedVersion {
+            name: s.name.clone(),
+            info: VersionInfo::new(p.version, &spokes_latest, versions::SPOKES_REPO),
+        })
+        .collect();
+    let checked_at = [&view_latest, &spokes_latest]
+        .iter()
+        .filter_map(|l| l.checked_at)
+        .max()
+        .map(versions::rfc3339);
+    let body = VersionsResponse {
+        view: VersionInfo::new(
+            Some(env!("CARGO_PKG_VERSION").to_string()),
+            &view_latest,
+            versions::VIEW_REPO,
+        ),
+        servers,
+        checked_at,
+        update_check: state.updates.enabled(),
+    };
+    Ok(no_store(Json(body).into_response()))
 }
 
 async fn tree(
@@ -731,6 +812,85 @@ async fn info(
     .await
     .map(pass)
     .map_err(|e| documents_error(server, e, "the server info"))
+}
+
+/// Shown when a Spokes server has no tools API.
+const TOOLS_UNSUPPORTED: &str =
+    "this Spokes server is older than 0.45.0 and has no tools API (the Agent view needs it)";
+
+/// The tools the page may run: the read-only ones. Anything else is never forwarded.
+pub const READ_TOOLS: [&str; 5] = ["get", "guide", "next", "recent", "search"];
+/// Longest `args` text accepted, in bytes.
+const MAX_ARGS_BYTES: usize = 4096;
+
+fn tools_error(server: &Server, e: UpstreamError, what: &str) -> ApiError {
+    match e {
+        UpstreamError::NotFound(msg) if upstream::is_missing_endpoint(&msg) => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "tools_unsupported",
+            TOOLS_UNSUPPORTED,
+        ),
+        e => upstream_error(server, e, what),
+    }
+}
+
+/// The tool list: names, descriptions and input schemas. Takes no parameters.
+async fn tools(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    params(query, &[])?;
+    upstream::get(
+        &state.client,
+        server,
+        "/api/tools",
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| tools_error(server, e, "the tool list"))
+}
+
+/// Runs one read tool. `args` is a JSON object (default `{}`), at most 4096 bytes.
+async fn run_tool(
+    State(state): State<AppState>,
+    Path((name, tool)): Path<(String, String)>,
+    headers: HeaderMap,
+    query: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let server = state.server(&name)?;
+    let tool = READ_TOOLS.iter().find(|t| **t == tool).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            format!("'{}' is not a read tool Spokes View can run", clip(&tool)),
+        )
+    })?;
+    let p = params(query, &["args"])?;
+    let args = p.get("args").map_or("{}", |a| a.as_str());
+    if args.len() > MAX_ARGS_BYTES {
+        return Err(ApiError::bad(format!(
+            "args must be at most {MAX_ARGS_BYTES} bytes"
+        )));
+    }
+    if !serde_json::from_str::<serde_json::Value>(args).is_ok_and(|v| v.is_object()) {
+        return Err(ApiError::bad("args must be a JSON object"));
+    }
+    let path = format!("/api/tools/{tool}?args={}", percent_encode(args));
+    upstream::get(
+        &state.client,
+        server,
+        &path,
+        if_none_match(&headers).as_ref(),
+        accepts_gzip(&headers),
+    )
+    .await
+    .map(pass)
+    .map_err(|e| tools_error(server, e, &format!("the {tool} tool")))
 }
 
 #[cfg(test)]

@@ -1,0 +1,148 @@
+/* ---- breadcrumb trail: every crumb is a button that opens that node's details ---- */
+.crumbs-nav {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.crumbs-nav ol {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crumbs-nav.wrap ol {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.crumbs-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.crumbs-item:not(.cur) {
+  min-width: 2.75rem; /* an ancestor stays recognisable; the long current title shrinks first */
+}
+.crumbs-item.cur {
+  flex-shrink: 4;
+  min-width: 8rem;
+}
+.crumbs-btn {
+  min-width: 0;
+  max-width: 100%;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 2px 4px;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumbs-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumbs-item:not(.cur) .crumbs-btn {
+  max-width: 14rem;
+}
+.crumbs-btn:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.crumbs-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--text);
+}
+.crumbs-item.cur .crumbs-btn {
+  color: var(--text);
+  font-weight: 700;
+}
+.crumbs-sep {
+  flex: none;
+  padding: 0 2px;
+  user-select: none;
+}
+.crumbs-item.more {
+  display: none;
+}
+/* an unseen copy at natural widths, measured to decide what folds behind the "…" */
+.crumbs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  visibility: hidden;
+  pointer-events: none;
+}
+.crumbs-measure .crumbs-item {
+  flex: none;
+  min-width: 0;
+}
+.crumbs-measure .crumbs-btn {
+  display: block;
+  overflow: visible;
+}
+.crumbs-measure .cur .crumbs-btn {
+  font-weight: 700;
+}
+/* desktop: the width rule folds the middle crumbs; "…" opens them all, wrapping if needed */
+.crumbs-nav.folded:not(.open) .crumbs-item.fold {
+  display: none;
+}
+.crumbs-nav.folded:not(.open) .crumbs-item.more {
+  display: inline-flex;
+}
+.crumbs-nav.open:not(.wrap) ol:not(.crumbs-measure) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+@media (max-width: 760px) {
+  .crumbs-nav ol {
+    flex-wrap: nowrap;
+  }
+  .crumbs-nav.wrap ol {
+    flex-wrap: nowrap;
+  }
+  .crumbs-nav.open:not(.wrap) ol:not(.crumbs-measure) {
+    flex-wrap: nowrap;
+  }
+  .crumbs-btn {
+    min-height: 40px;
+    padding: 0 8px;
+  }
+  .crumbs-nav.foldable:not(.open) .crumbs-item.mid {
+    display: none;
+  }
+  .crumbs-nav.foldable:not(.open) .crumbs-item.more {
+    display: inline-flex;
+  }
+  .crumbs-item:not(.cur) .crumbs-btn {
+    max-width: 9rem;
+  }
+}
+/* desktop, once middle crumbs have folded: only the current title may shrink (and ellipsize) */
+@media (min-width: 761px) {
+  .crumbs-nav.folded:not(.open) .crumbs-item:not(.cur) {
+    flex: none;
+    min-width: 0;
+  }
+  .crumbs-nav.folded:not(.open) .crumbs-item.cur {
+    min-width: 3rem;
+  }
+}

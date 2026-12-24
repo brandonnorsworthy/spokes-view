@@ -167,6 +167,21 @@ export function Legend(): ReactElement {
               dashed: inherited
             </li>
           </ul>
+          <h4>Links</h4>
+          <ul>
+            <li>
+              <svg width="26" height="16" aria-hidden="true">
+                <path className="link-line legend-link" d="M1 8H25" />
+              </svg>
+              related items
+            </li>
+            <li>
+              <svg width="26" height="16" aria-hidden="true">
+                <path className="link-line blocks legend-link" d="M1 8H25" />
+              </svg>
+              one blocks the other (select it for the arrow)
+            </li>
+          </ul>
           <h4>Markers</h4>
           <ul>
             {MARKER_LEGEND.map((m) => (

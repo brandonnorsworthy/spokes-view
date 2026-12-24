@@ -1,0 +1,12 @@
+UP NEXT
+  SPOKE-2104  p1 epic planned tracked  Roadmap pages: agents attach a custom HTML roadmap to an epic or area, viewable from a Roadmap button in Spokes View (6/7)  next: SPOKE-2123 Check roadmap pages on a phone (view.example.com)
+  SPOKE-2148  p1 feature               Feature: clickable breadcrumb trail in Spokes View — every crumb opens its node's detail, including the focused node
+  SPOKE-163   p1 chore planned         Give every service its own example.com subdomain (spokes, chat, tools, and example.com itself) (4/6)  next: SPOKE-230 chat.example.com for the chat app
+  SPOKE-844   p1                       CURRENT: plan the garden. Beds are measured (done); now the soil is tested (Step 6), with the watering plan beside it, then planting (7/12)  next: SPOKE-963 Label the samples: north bed 0x01 and the south halves 0x02/0x03
+  SPOKE-1011  p1 feature understood    Stage b: recipe import runs cleaned up (soups or stews, breads, cakes), so search sees real names (0/1)  next: SPOKE-1146 Stew import: a two-part ingredient list gets stuck in a nested step
+  SPOKE-1189  p1 bug understood        Photo imports are never released: after 3 GiB (cap) the album's new pages show nothing
+  SPOKE-1187  p1 feature understood    Thumbnails made on worker threads with a per-page wait budget; photos whose thumbnail is not ready are skipped
+  SPOKE-1352  p1 feature ready         Part 3: album load cost on the main thread (30-50 ms of CPU a page) (7/22)  next: SPOKE-1621 Diagnostic build ALBUM_DIAG: lock waits by same/other page, refusals by reason
+(Within a level, in tree order: move a task up to rank it higher.)
+(+159 more open. Pass scope or limit.)
+Next: Claim the one you pick before starting.

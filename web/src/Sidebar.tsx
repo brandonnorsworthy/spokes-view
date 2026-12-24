@@ -1,13 +1,14 @@
-import type { ReactElement, ReactNode } from "react";
+import { memo, type ReactElement, type ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { NudgeLine } from "./Nudge";
+import { VersionLine } from "./Versions";
 import type { Shown } from "./types";
 import type { ViewLinkSet } from "./viewFocus";
 
 export type { ViewLinkSet };
 
-export type ViewName = "tree" | "backlog" | "kanban" | "roadmap" | "takeaway" | "tracked";
+export type ViewName = "tree" | "backlog" | "kanban" | "roadmap" | "takeaway" | "tracked" | "agent";
 
 /** The node every view is focused on, shown above the views list. */
 export interface FocusLabel {
@@ -63,6 +64,7 @@ export const VIEWS: readonly { view: ViewName; label: string; icon: IconName }[]
   { view: "roadmap", label: "Roadmap", icon: "roadmap" },
   { view: "takeaway", label: "Takeaway", icon: "takeaway" },
   { view: "tracked", label: "Tracked", icon: "tracked" },
+  { view: "agent", label: "Agent", icon: "agent" },
 ];
 
 /**
@@ -98,6 +100,41 @@ function RefreshIcon(): ReactElement {
     </svg>
   );
 }
+
+/** The area links; redrawn only when an area really changed (pages rebuild the array each render). */
+export const AreaList = memo(
+  function AreaList({
+    areas,
+    className,
+  }: {
+    areas: readonly SidebarArea[];
+    className: string;
+  }): ReactElement {
+    return (
+      <>
+        {areas.map((area) => (
+          <AreaItem key={area.id} area={area} className={className} />
+        ))}
+      </>
+    );
+  },
+  (a, b) =>
+    a.className === b.className &&
+    a.areas.length === b.areas.length &&
+    a.areas.every((x, i) => {
+      const y = b.areas[i];
+      return (
+        y !== undefined &&
+        x.id === y.id &&
+        x.title === y.title &&
+        x.slot === y.slot &&
+        x.count === y.count &&
+        x.href === y.href &&
+        x.active === y.active &&
+        x.onPick === y.onPick
+      );
+    }),
+);
 
 /** An area as a link or a toggle button, with its colour swatch and count. */
 export function AreaItem({
@@ -202,6 +239,7 @@ export function ServerControls({
         <p className="side-updated" aria-live="polite">
           {refresh.caption}
         </p>
+        <VersionLine serverName={serverName} />
         <NudgeLine name={serverName} tick={refresh.caption} />
       </div>
     </>
@@ -267,9 +305,7 @@ export function Sidebar({
           <h2 id="side-areas" className="side-heading">
             Areas
           </h2>
-          {areas.map((area) => (
-            <AreaItem key={area.id} area={area} className="side-item side-area" />
-          ))}
+          <AreaList areas={areas} className="side-item side-area" />
         </section>
       )}
 

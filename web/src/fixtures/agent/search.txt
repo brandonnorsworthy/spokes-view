@@ -1,0 +1,6 @@
+3 matches for breadcrumb, crumb, trail:
+  SPOKE-2148 task p1 feature +notes +source  Feature: clickable breadcrumb trail in Spokes View — every crumb opens its node's detail, including the focused node  in … / Spokes (SPOKE-5) / Spokes View (SPOKE-96) / Epic: next Spokes View update batch… (SPOKE-2152)
+  SPOKE-2152 task p4 epic (0/3) +notes tracked  Epic: next Spokes View update batch (2148, 2149, 2151)  in … / Projects (SPOKE-4) / Spokes (SPOKE-5) / Spokes View (SPOKE-96)  (in notes)
+  SPOKE-2070 task p2 ready +notes  B0 Read-only pre-checks: route map, weather, gear list, boots  in Homelab (SPOKE-13) / Plan the long autumn hike with maps,… (SPOKE-2066)  (in notes; matched 2 of 3: crumb, trail)
+(20 weaker matches, on fewer or commoner keywords, left out; pass match: "any" to list them, or match: "all" to narrow.)
+(48 done or dropped matches hidden; pass include_done: true to see them.)

@@ -1,0 +1,16 @@
+SPOKE-96 area  Spokes View
+Development (SPOKE-3) / Projects (SPOKE-4) / Spokes (SPOKE-5)
+Created 2026-11-15.
+  - SPOKE-97 done p2 chore +notes  Look at the TypeScript 6 to 7 update
+  - SPOKE-709 done p2 chore due Dec 26 +notes  Remove the temporary note in the README once the new screenshots are in (expires 2026-12-26)
+  - SPOKE-711 open p3 chore planned +notes  Release notes (spokes, spokes-view): draft, review, then publish
+  - SPOKE-710 open p3 chore planned +notes  Release notes (spokes, spokes-view): link each entry to its pull request
+  - SPOKE-229 open p2 bug ready +notes +source  Release build doesn't pick up a rebuilt front-end unless src/assets.rs is touched
+  - SPOKE-713 open p2 bug ready +notes  spokes-view: say "this Spokes server needs 0.6.0 or later" instead of "the Spokes server answered 400" when include_dropped is refused
+  - SPOKE-330 open p2 bug understood +notes  Bug: after the window was minimized, Spokes View showed a node open (blue bubble) while the detail panel said done; fix by refreshing on return
+  - SPOKE-1073 open p3 bug understood +notes  Bug: a cold link to the Tracked tab without ?server= says "Open this page from the tree." instead of using the default server
+  - SPOKE-708 open p3 bug understood +notes  Bug: detail panel total for the root doesn't update when "include closed" is toggled until the node is clicked again
+  - SPOKE-694 open p3 idea brainstormed (0/4) +notes  Enhance testing: realistic test data and a legend-marker fixture, so a viewer test can't pass on an empty copy (idea)
+  - SPOKE-1000 open p3 feature understood +notes +source  Feature: sort a node's children with areas first (alphabetical), then tasks by priority
+  - SPOKE-1001 open p3 idea idea +notes +source  Recents view: list the most recently added spokes, newest first, and click one to focus that node to work out where it goes (idea)
+  - SPOKE-1003 open p3 chore understood +notes +source  Improve the spokes-view README

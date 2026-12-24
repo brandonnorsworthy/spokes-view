@@ -1,0 +1,8 @@
+SPOKE-2152 task p4 epic (0/3) +notes tracked  Epic: next Spokes View update batch (2148, 2149, 2151)
+… / Projects (SPOKE-4) / Spokes (SPOKE-5) / Spokes View (SPOKE-96)
+Created 2026-12-18.
+Tracked since 2026-12-18
+  - SPOKE-2148 open p1 feature +notes +source  Feature: clickable breadcrumb trail in Spokes View — every crumb opens its node's detail, including the focused node
+  - SPOKE-2149 open p4 idea idea +notes +source  Show the running MCP and View versions inside Spokes View itself, with an up-to-date / out-of-date indicator
+  - SPOKE-2151 open p4 idea idea +notes +source  Feature: an LLM/agent-mode view in Spokes View that shows what the MCP actually returns — raw tool output plus a cleanly organized "what's next" page an actual model would see
+Next: SPOKE-2152 has no roadmap page. If you are planning or moving this work, make one and attach it: update document {kind: "roadmap", html} (guide topic: "documents" has the standard).

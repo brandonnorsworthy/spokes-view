@@ -1,5 +1,6 @@
 import { backlogUrl, BACKLOG_PARAM } from "./backlog";
 import { docViewUrl, hasDoc } from "./docs";
+import { agentUrl } from "./agent";
 import { kanbanUrl, KANBAN_PARAM } from "./kanban";
 import { trackedUrl } from "./tracked";
 import type { Shown } from "./types";
@@ -25,6 +26,8 @@ export interface ViewLinkSet {
   /** Null unless the focused node has a takeaway page. */
   takeaway: string | null;
   tracked: string;
+  /** The Agent view: what a model gets back from the MCP read tools. */
+  agent: string;
 }
 
 /** What the page knows about the focused node's pages. */
@@ -71,6 +74,7 @@ export function focusLinks(
       roadmap: null,
       takeaway: null,
       tracked: "/",
+      agent: "/",
     };
   }
   const root = focus ?? 1;
@@ -89,5 +93,6 @@ export function focusLinks(
         ? docViewUrl(server, f, "takeaway", null, show, next)
         : null,
     tracked: trackedUrl(server, show, next, f),
+    agent: agentUrl(server, show, next, f),
   };
 }

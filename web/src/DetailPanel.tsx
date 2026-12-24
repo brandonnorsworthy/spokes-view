@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import { memo, useMemo, useRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import {
   dueState,
   formatDate,
@@ -9,9 +9,11 @@ import {
   STATUS_LABEL,
   typeOf,
 } from "./format";
-import type { DocSummary, NodeResponse, ViewNode } from "./types";
+import type { DocSummary, NodeLink, NodeResponse, ViewNode } from "./types";
 import { docViewUrl, orderedDocs, summaryLine } from "./docs";
+import { Crumbs } from "./Crumbs";
 import { Icon } from "./Icon";
+import { blockedText, NodeLinks } from "./NodeLinks";
 import { useIsPhone } from "./Shell";
 import { useSheetSnap, type SheetGrip } from "./useSheetSnap";
 import { RefinementChip, TypeChip } from "./TypeRefinementChips";
@@ -75,6 +77,10 @@ interface DetailsProps {
   server?: string;
   onClose: () => void;
   onSelect: (id: number) => void;
+  /** Opens a linked node, which may lie outside the page's branch; `onSelect` when absent. */
+  onOpenLink?: (link: NodeLink) => void;
+  /** Set on the tree: shows the node and everything it links to. */
+  onShowLinks?: () => void;
   /** Set: a primary "Focus branch" button. Otherwise `treeHref` gives "Show in tree". */
   onFocus?: (id: number) => void;
   treeHref?: string;
@@ -204,11 +210,58 @@ export function DetailPanel(props: DetailsProps): ReactElement {
   );
 }
 
+const NO_KIDS: ViewNode[] = [];
+
+/** The children list; memoized so a page state change elsewhere does not redraw it. */
+const ChildList = memo(function ChildList({
+  shown,
+  kids,
+  slot,
+  onSelect,
+}: {
+  shown: ViewNode[];
+  kids: ViewNode[];
+  slot: number | null;
+  onSelect: (id: number) => void;
+}): ReactElement {
+  return (
+    <ul className="dp-children">
+      {shown.map((k) => {
+        const pill = childPill(k, kids, slot);
+        return (
+          <li key={k.id}>
+            <button type="button" onClick={() => onSelect(k.id)}>
+              {pill ? (
+                <span className="dp-child-title">
+                  <span
+                    className={pill.outlined ? "dp-child-pill outlined" : "dp-child-pill"}
+                    style={{ ["--pill" as string]: `var(--area-${pill.slot})` }}
+                  >
+                    {k.title}
+                  </span>
+                </span>
+              ) : (
+                <>
+                  <span className={`status-dot s-${k.status}`} aria-hidden="true" />
+                  <span className="dp-child-title">{k.title}</span>
+                </>
+              )}
+              <span className={`status-text s-${k.status}`}>{STATUS_LABEL[k.status]}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
+
 /** Path, fields, children, notes and events of one node: the body of the panel. */
 export function NodeDetails(props: DetailsProps): ReactElement {
   const { detail, fromTree, timeZone, today, onClose, onSelect } = props;
   const { server, onFocus, treeHref, expanded = false, onToggle, areaSlot = null, grip } = props;
-  const kids = props.children ?? [];
+  const kids = props.children ?? NO_KIDS;
+  const shown = useMemo(() => kids.slice(0, MAX_CHILDREN), [kids]);
+  const headRef = useRef<HTMLDivElement>(null);
   const n: ViewNode | undefined = detail.data?.node ?? fromTree;
   const notes = detail.data?.node.notes ?? null;
   const source = detail.data?.node.source?.trim() ? detail.data.node.source : null;
@@ -220,8 +273,9 @@ export function NodeDetails(props: DetailsProps): ReactElement {
   const type = n ? typeOf(n) : null;
   const refinement = n ? refinementOf(n) : null;
   const progress = n ? branchProgress(n, kids) : null;
+  // Links have their own lists above, so their markers are not repeated as chips.
+  const chips = n ? markers(n, day).filter((m) => m.key !== "linked" && m.key !== "blocked") : [];
   const nextKid = kids.find((k) => k.is_next);
-  const shown = kids.slice(0, MAX_CHILDREN);
   const more = n ? Math.max(kids.length, n.child_count) - shown.length : 0;
   const slot = areaSlot !== null ? Math.min(Math.max(areaSlot, 1), 6) : null;
   const dotStyle =
@@ -260,25 +314,18 @@ export function NodeDetails(props: DetailsProps): ReactElement {
 
   return (
     <>
-      <div className="panel-head" {...grip}>
-        <nav className="crumbs" aria-label="Path">
-          {path.map((c) => (
-            <span key={c.id}>
-              <button
-                type="button"
-                className="crumb"
-                title={c.title}
-                onClick={() => onSelect(c.id)}
-              >
-                {c.title}
-              </button>
-              <span className="crumb-sep" aria-hidden="true">
-                {" "}
-                /{" "}
-              </span>
-            </span>
-          ))}
-        </nav>
+      <div className="panel-head" ref={headRef} {...grip}>
+        <Crumbs
+          path={path}
+          current={n ? { id: n.id, title: n.title } : null}
+          wrap
+          onOpen={(id) =>
+            // The node itself: already open, so bring the top of the panel into view.
+            n && id === n.id
+              ? headRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })
+              : onSelect(id)
+          }
+        />
         {n && props.onActions && (
           <button
             type="button"
@@ -344,12 +391,22 @@ export function NodeDetails(props: DetailsProps): ReactElement {
               <strong>Waiting on you:</strong> {n.waiting_on}
             </div>
           )}
+          {n.blocked && detail.data && (
+            <div className="callout alert">
+              <strong>Blocked:</strong> {blockedText(detail.data.links)}
+            </div>
+          )}
           {n.stalled && (
             <div className="callout alert">
               Stalled: the claim by {n.claimed_by ?? "an agent"} expired
               {n.claim_expires ? ` ${at(n.claim_expires)}` : ""}.
             </div>
           )}
+          <NodeLinks
+            links={detail.data?.links}
+            onShow={props.onShowLinks}
+            onOpen={(l) => (props.onOpenLink ? props.onOpenLink(l) : onSelect(l.id))}
+          />
           <dl className="fields">
             <Row label="Kind">
               {n.kind}
@@ -400,9 +457,9 @@ export function NodeDetails(props: DetailsProps): ReactElement {
               <span className="mono">{at(n.touched_at)}</span>
             </Row>
           </dl>
-          {markers(n, day).length > 0 && (
+          {chips.length > 0 && (
             <p className="marker-list">
-              {markers(n, day).map((m) => (
+              {chips.map((m) => (
                 <span key={m.key} className={`chip ${m.cls}`}>
                   {m.glyph} {m.title}
                 </span>
@@ -412,35 +469,7 @@ export function NodeDetails(props: DetailsProps): ReactElement {
           {shown.length > 0 && (
             <>
               <h3>Children</h3>
-              <ul className="dp-children">
-                {shown.map((k) => {
-                  const pill = childPill(k, kids, slot);
-                  return (
-                    <li key={k.id}>
-                      <button type="button" onClick={() => onSelect(k.id)}>
-                        {pill ? (
-                          <span className="dp-child-title">
-                            <span
-                              className={pill.outlined ? "dp-child-pill outlined" : "dp-child-pill"}
-                              style={{ ["--pill" as string]: `var(--area-${pill.slot})` }}
-                            >
-                              {k.title}
-                            </span>
-                          </span>
-                        ) : (
-                          <>
-                            <span className={`status-dot s-${k.status}`} aria-hidden="true" />
-                            <span className="dp-child-title">{k.title}</span>
-                          </>
-                        )}
-                        <span className={`status-text s-${k.status}`}>
-                          {STATUS_LABEL[k.status]}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ChildList shown={shown} kids={kids} slot={slot} onSelect={onSelect} />
               {more > 0 && <p className="muted small">+{more} more</p>}
             </>
           )}

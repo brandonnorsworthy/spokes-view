@@ -47,7 +47,7 @@ It's **read-only by design**. It can't change anything (every edit goes through 
   </tr>
 </table>
 
-It also has a filter that shows only what's next, an Isolate view for one branch, Copy ID / Copy link, a phone layout with a bottom tab bar, and a cheap 30-second auto-refresh that keeps your place.
+It also has a filter that shows only what's next, an Isolate view for one branch, Copy ID / Copy link, a phone layout with a five-tab bottom bar (Tree, Board, Search, Tracked, More) and a compact Board header (path under the title, one toolbar row), and a cheap 30-second auto-refresh that keeps your place.
 
 ## Quick start
 
@@ -103,6 +103,8 @@ Then open **http://localhost:8788**.
 
 Spokes is the memory; Spokes View is the window. If you want a visual of what your agents are doing (which epic is moving, who's claimed what, what's waiting on you), run Spokes View next to the [**Spokes MCP server**](https://github.com/brandonnorsworthy/spokes). Your agents write through MCP, and you watch here. To put an epic on the Tracked page, ask your agent to "track SPOKE-42".
 
+The **Agent** view (needs Spokes 0.45.0+) shows what an AI model gets back from the Spokes MCP read tools: run `next`, `get`, `search`, `recent` or `guide`, then read the exact reply text, the request an agent would send, and a clean rendered version.
+
 ## Configuration
 
 | Variable | Default | What it does |
@@ -110,6 +112,7 @@ Spokes is the memory; Spokes View is the window. If you want a visual of what yo
 | `SPOKES_VIEW_SERVERS` | *(required)* | Spokes servers to offer, `Name=URL` pairs separated by commas, in picker order: `Home=http://192.168.1.10:8787,Test=http://127.0.0.1:18787` |
 | `SPOKES_VIEW_BIND` | `0.0.0.0:8788` in the image (`127.0.0.1:8788` outside it) | Listen address |
 | `SPOKES_VIEW_LOG` | `info` | `error`, `warn`, `info`, `debug` or `trace` |
+| `SPOKES_VIEW_UPDATE_CHECK` | `1` (on) | `0`, `false`, `off` or `no` turns off the update check: Spokes View then never contacts GitHub, and the version line in the sidebar shows greyed versions with no up-to-date mark. When on, the backend asks GitHub (anonymous, no token) for the newest `vX.Y.Z` tag of the Spokes View and Spokes repos at most once every 6 hours, failures included; the browser never contacts GitHub |
 
 If a Spokes server sets `SPOKES_ALLOWED_HOSTS`, the host in its URL here must be in that list. More in [`docs/reference.md`](docs/reference.md).
 

@@ -34,6 +34,55 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* ---- links between nodes: faint dashes, bold for the selected node's own ---- */
+.link-lines,
+.link-names {
+  pointer-events: none;
+}
+.link-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 5;
+  opacity: 0.4;
+  vector-effect: non-scaling-stroke;
+}
+.link-line.blocks,
+.link-sel.blocks .link-line,
+.link-sel.blocks .link-end {
+  stroke: var(--alert);
+}
+.link-sel .link-line {
+  stroke-width: 2.6;
+  stroke-dasharray: 8 5;
+  opacity: 1;
+}
+.link-line.legend-link {
+  opacity: 1;
+}
+.link-end {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+.link-arrow {
+  fill: var(--alert);
+}
+.link-name rect {
+  fill: var(--bg-2);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.link-name.blocks rect {
+  stroke: var(--alert);
+}
+.link-name text {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .node {
   cursor: pointer;
 }
@@ -273,6 +322,14 @@
 .m-waiting {
   fill: var(--waiting);
   color: var(--waiting);
+}
+.m-blocked {
+  fill: var(--alert);
+  color: var(--alert);
+}
+.m-linked {
+  fill: var(--accent);
+  color: var(--accent);
 }
 .m-due {
   fill: var(--in-progress);
@@ -680,6 +737,8 @@
 
 /* ---- Isolate: the tree bar names the branch shown alone, with the way back ---- */
 .tree-iso {
+  flex: none;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -696,40 +755,13 @@
   color: var(--waiting);
 }
 .tree-iso-id {
+  display: none; /* the trail already names the branch; the id is in the details panel */
   flex: none;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--muted);
 }
-.tree-iso-title {
-  min-width: 0;
-  max-width: 24rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .tree-iso-exit {
   flex: none;
   border-radius: 999px;
-}
-@media (max-width: 760px) {
-  /* The phone hides the tree bar; while isolated it shows just the isolated bar. */
-  .tree-bar.isolating {
-    display: flex;
-    min-height: 0;
-    padding: var(--sp-2) var(--sp-3);
-  }
-  .tree-bar.isolating > :not(.tree-iso) {
-    display: none;
-  }
-  .tree-iso {
-    flex: 1 1 auto;
-  }
-  .tree-iso-title {
-    flex: 1 1 auto;
-    max-width: none;
-  }
-  .tree-iso-exit {
-    min-height: 44px;
-  }
 }

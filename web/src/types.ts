@@ -46,6 +46,10 @@ export interface ViewNode {
   has_roadmap?: boolean;
   /** Spokes 0.44.0+: the node carries a takeaway page. */
   has_takeaway?: boolean;
+  /** Spokes 0.45.0+: unfinished and waiting on an unfinished blocker, its own or an ancestor's. */
+  blocked?: boolean;
+  /** Spokes 0.45.0+: the node's own active links. */
+  links?: NodeLink[];
   unplanned: boolean;
   is_step: boolean;
   is_next: boolean;
@@ -133,7 +137,21 @@ export interface InfoResponse extends Meta {
   max_document_bytes: number;
 }
 
+/** One active link of a node, seen from it: the node at the other end. */
+export interface NodeLink {
+  id: number;
+  title: string;
+  status: Status;
+  type: "blocks" | "related";
+  /** `blocked_by`: that node blocks this one. `blocks`: this one blocks that. */
+  direction: "blocked_by" | "blocks" | "related";
+  /** Spokes 0.45.0+: the ids above that node, from the root down. */
+  path?: number[];
+}
+
 export interface NodeResponse extends Meta {
+  /** Absent on a Spokes older than 0.42.0. */
+  links?: NodeLink[];
   /** Absent on a Spokes older than 0.43.0. */
   documents?: DocSummary[];
   path: Crumb[];
@@ -212,6 +230,24 @@ export interface ServerEntry {
   message: string | null;
 }
 
+export type VersionStatus = "current" | "outdated" | "newer" | "unknown";
+
+/** One line of `/api/versions`. */
+export interface VersionInfo {
+  version: string | null;
+  latest: string | null;
+  status: VersionStatus;
+  /** The GitHub release page of `latest`. */
+  url?: string | null;
+}
+
+export interface VersionsResponse {
+  view: VersionInfo;
+  servers: (VersionInfo & { name: string })[];
+  checked_at: string | null;
+  update_check: boolean;
+}
+
 export type ErrorCode =
   | "bad_request"
   | "unknown_server"
@@ -222,6 +258,7 @@ export type ErrorCode =
   | "search_unsupported"
   | "tracked_unsupported"
   | "documents_unsupported"
+  | "tools_unsupported"
   | "upstream_error"
   | "network";
 

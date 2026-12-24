@@ -1,3 +1,4 @@
+import type { Args, ToolRunResponse, ToolsResponse } from "./agent";
 import type {
   DocKind,
   DocResponse,
@@ -11,6 +12,7 @@ import type {
   Shown,
   TrackedResponse,
   TreeResponse,
+  VersionsResponse,
 } from "./types";
 
 /** An error from the backend (or the network), with the backend's error code. */
@@ -40,6 +42,7 @@ const KNOWN_CODES: readonly ErrorCode[] = [
   "search_unsupported",
   "tracked_unsupported",
   "documents_unsupported",
+  "tools_unsupported",
   "upstream_error",
 ];
 
@@ -54,6 +57,35 @@ async function toError(res: Response): Promise<ApiError> {
   }
 }
 
+/** Aborted when the app moves to another view, so the old view's requests stop with it. */
+let pageCtl = new AbortController();
+
+/** Cancels every in-flight request of the view being left (shared startup requests excepted). */
+export function abortPageRequests(): void {
+  pageCtl.abort();
+  pageCtl = new AbortController();
+}
+
+/** A signal that fires when either `a` or the page's signal does; `done` detaches it. */
+function withPage(a: AbortSignal | undefined): { signal: AbortSignal; done: () => void } {
+  const page = pageCtl.signal;
+  if (!a) return { signal: page, done: () => undefined };
+  const ctl = new AbortController();
+  const stop = (): void => {
+    ctl.abort();
+  };
+  if (a.aborted || page.aborted) ctl.abort();
+  a.addEventListener("abort", stop);
+  page.addEventListener("abort", stop);
+  return {
+    signal: ctl.signal,
+    done: () => {
+      a.removeEventListener("abort", stop);
+      page.removeEventListener("abort", stop);
+    },
+  };
+}
+
 /**
  * GET with our own ETag handling: `cache: "no-store"` keeps the browser cache out of
  * it, so a 304 reaches this code and costs no parsing.
@@ -62,19 +94,30 @@ async function getJson<T>(
   url: string,
   etag: string | null,
   signal?: AbortSignal,
+  /** A request several views share (startup data): it outlives the view that asked. */
+  shared = false,
 ): Promise<Fetched<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (etag) headers["If-None-Match"] = etag;
-  let res: Response;
+  const scope = shared ? null : withPage(signal);
   try {
-    res = await fetch(url, { headers, cache: "no-store", signal: signal ?? null });
-  } catch (e) {
-    if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new ApiError("network", 0, "cannot reach the spokes-view service");
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers,
+        cache: "no-store",
+        signal: scope ? scope.signal : (signal ?? null),
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") throw e;
+      throw new ApiError("network", 0, "cannot reach the spokes-view service");
+    }
+    if (res.status === 304) return { data: null, etag };
+    if (!res.ok) throw await toError(res);
+    return { data: (await res.json()) as T, etag: res.headers.get("ETag") };
+  } finally {
+    scope?.done();
   }
-  if (res.status === 304) return { data: null, etag };
-  if (!res.ok) throw await toError(res);
-  return { data: (await res.json()) as T, etag: res.headers.get("ETag") };
 }
 
 const enc = encodeURIComponent;
@@ -85,8 +128,12 @@ export function showParams(show: Shown): string {
 }
 
 export async function listServers(): Promise<ServerEntry[]> {
-  const r = await getJson<{ servers: ServerEntry[] }>("/api/servers", null);
+  const r = await getJson<{ servers: ServerEntry[] }>("/api/servers", null, undefined, true);
   return r.data?.servers ?? [];
+}
+
+export function fetchVersions(etag: string | null = null): Promise<Fetched<VersionsResponse>> {
+  return getJson<VersionsResponse>("/api/versions", etag, undefined, true);
 }
 
 export interface TreeQuery {
@@ -104,8 +151,10 @@ export function fetchTree(
   q: TreeQuery,
   etag: string | null,
   signal?: AbortSignal,
+  /** Startup data that several views share (the sidebar's areas). */
+  shared = false,
 ): Promise<Fetched<TreeResponse>> {
-  return getJson<TreeResponse>(treeUrl(server, q), etag, signal);
+  return getJson<TreeResponse>(treeUrl(server, q), etag, signal, shared);
 }
 
 export function fetchNode(
@@ -198,16 +247,18 @@ export async function fetchDocument(
   return r.data;
 }
 
-/** The server's settings (Spokes 0.43.0+); null when it is too old to have them. */
+/** The server's settings (Spokes 0.43.0+); `data` is null on a 304 or a server too old to have them. */
 export async function fetchInfo(
   server: string,
+  etag: string | null,
   signal?: AbortSignal,
-): Promise<InfoResponse | null> {
+): Promise<Fetched<InfoResponse>> {
   try {
-    const r = await getJson<InfoResponse>(`/api/servers/${enc(server)}/info`, null, signal);
-    return r.data;
+    return await getJson<InfoResponse>(`/api/servers/${enc(server)}/info`, etag, signal, true);
   } catch (e) {
-    if (e instanceof ApiError && e.code === "documents_unsupported") return null;
+    if (e instanceof ApiError && e.code === "documents_unsupported") {
+      return { data: null, etag: null };
+    }
     throw e;
   }
 }
@@ -218,4 +269,32 @@ export function versionAtLeast(version: string | null, major: number, minor: num
   if (!m) return false;
   const [a, b] = [Number(m[1]), Number(m[2])];
   return a > major || (a === major && b >= minor);
+}
+
+/** The MCP tools as a model sees them (Spokes 0.45.0+); `tools_unsupported` on an older one. */
+export async function fetchTools(
+  server: string,
+  signal?: AbortSignal,
+): Promise<{ data: ToolsResponse; ms: number }> {
+  const t0 = performance.now();
+  const r = await getJson<ToolsResponse>(`/api/servers/${enc(server)}/tools`, null, signal);
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return { data: r.data, ms: Math.round(performance.now() - t0) };
+}
+
+/** Runs one read tool: the reply text exactly as an MCP `tools/call` returns it. */
+export async function runReadTool(
+  server: string,
+  tool: string,
+  args: Args,
+  signal?: AbortSignal,
+): Promise<{ data: ToolRunResponse; ms: number }> {
+  const t0 = performance.now();
+  const r = await getJson<ToolRunResponse>(
+    `/api/servers/${enc(server)}/tools/${enc(tool)}?args=${enc(JSON.stringify(args))}`,
+    null,
+    signal,
+  );
+  if (!r.data) throw new ApiError("upstream_error", 304, "unexpected 304");
+  return { data: r.data, ms: Math.round(performance.now() - t0) };
 }

@@ -1,12 +1,14 @@
 /**
  * Scroll a card or row into view and make it glow for a moment, once it is drawn (a pick
- * may first switch the column, unfold a branch or page in more cards).
+ * may first switch the column, unfold a branch or page in more cards). A list that draws only
+ * the rows near the screen passes `locate`, which scrolls to where the row would be so it mounts.
  */
-export function revealNode(id: number): void {
+export function revealNode(id: number, locate?: (id: number) => void): void {
   let tries = 0;
   const step = (): void => {
     const el = document.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
     if (!el) {
+      locate?.(id);
       if (++tries < 20) requestAnimationFrame(step);
       return;
     }

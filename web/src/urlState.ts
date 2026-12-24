@@ -206,3 +206,17 @@ export function replaceQuery(update: (params: URLSearchParams) => void): void {
   update(url.searchParams);
   window.history.replaceState(window.history.state, "", url);
 }
+
+/**
+ * The query string with `server=<name>` added when it has none and exactly one server is
+ * configured; null when nothing should change (a server is already named, or there are 0 or
+ * several to choose from).
+ */
+export function withOnlyServer(search: string, names: readonly string[]): string | null {
+  const q = new URLSearchParams(search);
+  if ((q.get("server") ?? "") !== "") return null;
+  const only = names.length === 1 ? names[0] : undefined;
+  if (only === undefined) return null;
+  q.set("server", only);
+  return `?${q.toString()}`;
+}

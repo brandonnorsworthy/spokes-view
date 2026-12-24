@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -28,15 +29,17 @@ import {
 import { nextOnlyKeep } from "./nextOnly";
 import type { MenuVia } from "./Graph";
 import { DocIndicators, docKindsOf } from "./DocIndicators";
+import { Crumbs } from "./Crumbs";
 import { Icon } from "./Icon";
 import { linkActions, NodeActions, useNodeMenu } from "./NodeActions";
 import { revealNode } from "./reveal";
+import { navigate } from "./router";
 import { Shell, useIsPhone } from "./Shell";
 import { togglesForHit } from "./searchQuery";
 import { NODE_PARAM, replaceQuery, treeUrl } from "./urlState";
 import { TypeChip } from "./TypeRefinementChips";
 import { ROOT_ID } from "./treeStore";
-import type { SearchHit, Shown, TreeResponse, ViewNode } from "./types";
+import type { NodeLink, SearchHit, Shown, TreeResponse, ViewNode } from "./types";
 import { useAreas } from "./useAreas";
 import { useSubtree } from "./useSubtree";
 import { focusLinks } from "./viewFocus";
@@ -125,14 +128,25 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
     const animate = smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({ left: i * el.clientWidth, behavior: animate ? "smooth" : "auto" });
   };
-  const toggleCollapsed = (key: string): void => {
-    const next = new Set(collapsed);
+  const collapsedRef = useRef(collapsed);
+  useLayoutEffect(() => {
+    collapsedRef.current = collapsed;
+  }, [collapsed]);
+  const toggleCollapsed = useCallback((key: string): void => {
+    const next = new Set(collapsedRef.current);
     if (!next.delete(key)) next.add(key);
+    collapsedRef.current = next;
     setCollapsed(next);
     replaceQuery((p) => withCollapsed(p, next));
-  };
-  const showMore = (key: string): void =>
-    setLimits((l) => ({ ...l, [key]: (l[key] ?? CARD_PAGE) + CARD_PAGE }));
+  }, []);
+  const showMore = useCallback(
+    (key: string): void => setLimits((l) => ({ ...l, [key]: (l[key] ?? CARD_PAGE) + CARD_PAGE })),
+    [],
+  );
+  const openMenu = useCallback(
+    (id: number, x: number, y: number, via: MenuVia) => setMenu({ id, x, y, via }),
+    [],
+  );
   // An old `group=stage` link is rewritten as `group=refinement`.
   useEffect(() => {
     replaceQuery((p) => withGrouping(p, groupingFrom(window.location.search)));
@@ -200,7 +214,7 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   const showOnTree = useCallback(
     (id: number, show: Shown) => {
       const href = server ? `${treeUrl(server, show, nextOnly)}&${NODE_PARAM}=${String(id)}` : "/";
-      window.location.assign(href);
+      navigate(href);
     },
     [server, nextOnly],
   );
@@ -221,6 +235,17 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       revealNode(id);
     }
     open(id);
+  };
+  // A stable handle on `jump` for the memoized panel and find box.
+  const jumpRef = useRef(jump);
+  useLayoutEffect(() => {
+    jumpRef.current = jump;
+  });
+  const stableJump = useCallback((id: number) => jumpRef.current(id), []);
+  // A linked node off the board opens its details here instead of leaving the page.
+  const openLink = (link: NodeLink): void => {
+    if (nodesById.has(link.id)) jump(link.id);
+    else open(link.id);
   };
   // A search hit off the board goes to the tree with the Show switches it needs.
   const pickHit = (hit: SearchHit): void => {
@@ -281,10 +306,10 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
               onOpen={open}
               phone={phone}
               collapsed={!phone && collapsed.has(col.key)}
-              onToggleCollapsed={() => toggleCollapsed(col.key)}
+              onToggleCollapsed={toggleCollapsed}
               limit={limits[col.key] ?? CARD_PAGE}
-              onShowMore={() => showMore(col.key)}
-              onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
+              onShowMore={showMore}
+              onMenu={openMenu}
             />
           ))}
         </div>
@@ -306,7 +331,8 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
         server={server}
         treeHref={treeHref}
         onClose={closeDetail}
-        onSelect={jump}
+        onSelect={stableJump}
+        onOpenLink={openLink}
         onActions={(n, x, y) => setMenu({ id: n.id, x, y, via: "pointer" })}
       />
     ) : null;
@@ -315,6 +341,22 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
   return (
     <Shell
       phoneTitle={rootTitle}
+      header={{
+        path: data?.path ?? [],
+        current: { id: rootId, title: rootTitle },
+        onOpen: open,
+      }}
+      board={{
+        group: {
+          value: group,
+          options: GROUPS,
+          onChange: (v) => {
+            const next = GROUPS.find((g) => g.value === v);
+            if (next) changeGroup(next.value);
+          },
+        },
+        activeCount: 0,
+      }}
       sidebar={{
         view: "kanban",
         links: {
@@ -356,26 +398,28 @@ export function KanbanApp({ server, rootId }: Props): ReactElement {
       panel={panel}
       main={
         <>
-          <div className="kb-bar">
-            <span className="kb-crumbs">
-              {data?.path.map((c) => c.title).join(" / ")}
-              {data && data.path.length > 0 ? " / " : ""}
-              <strong>{rootTitle}</strong>
-            </span>
-            <span className="kb-group-label">Group by</span>
-            <div className="seg" role="group" aria-label="Group by">
-              {GROUPS.map((g) => (
-                <button
-                  key={g.value}
-                  type="button"
-                  aria-pressed={group === g.value}
-                  onClick={() => changeGroup(g.value)}
-                >
-                  {g.label}
-                </button>
-              ))}
+          {!phone && (
+            <div className="kb-bar">
+              <Crumbs
+                path={data?.path ?? []}
+                current={{ id: rootId, title: rootTitle }}
+                onOpen={open}
+              />
+              <span className="kb-group-label">Group by</span>
+              <div className="seg" role="group" aria-label="Group by">
+                {GROUPS.map((g) => (
+                  <button
+                    key={g.value}
+                    type="button"
+                    aria-pressed={group === g.value}
+                    onClick={() => changeGroup(g.value)}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           {(refreshError ?? data?.truncated) && (
             <div className={`notice ${refreshError ? "warn" : ""}`} role="status">
               {refreshError ??
@@ -446,7 +490,7 @@ function ColumnTabs({
   );
 }
 
-function BoardColumn({
+const BoardColumn = memo(function BoardColumn({
   server,
   col,
   group,
@@ -470,9 +514,9 @@ function BoardColumn({
   onOpen: (id: number) => void;
   phone: boolean;
   collapsed: boolean;
-  onToggleCollapsed: () => void;
+  onToggleCollapsed: (key: string) => void;
   limit: number;
-  onShowMore: () => void;
+  onShowMore: (key: string) => void;
   onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
   if (collapsed) {
@@ -489,7 +533,7 @@ function BoardColumn({
           aria-expanded={false}
           aria-label={`Expand ${col.label}`}
           title={`Expand ${col.label}`}
-          onClick={onToggleCollapsed}
+          onClick={() => onToggleCollapsed(col.key)}
         >
           <Icon name="unfold" size="14px" />
           <span className="col-dot" aria-hidden="true" />
@@ -521,7 +565,7 @@ function BoardColumn({
             aria-expanded={true}
             aria-label={`Collapse ${col.label}`}
             title={`Collapse ${col.label}`}
-            onClick={onToggleCollapsed}
+            onClick={() => onToggleCollapsed(col.key)}
           >
             <Icon name="fold" size="14px" />
           </button>
@@ -537,25 +581,27 @@ function BoardColumn({
                 server={server}
                 card={c}
                 today={today}
-                kids={kidsOf.get(c.node.id) ?? []}
+                kids={kidsOf.get(c.node.id) ?? NO_KIDS}
                 selected={c.node.id === selectedId}
                 onOpen={onOpen}
-                onMenu={(x, y, via) => onMenu(c.node.id, x, y, via)}
+                onMenu={onMenu}
               />
             </li>
           ))}
         </ol>
       )}
       {left > 0 && (
-        <button type="button" className="show-more" onClick={onShowMore}>
+        <button type="button" className="show-more" onClick={() => onShowMore(col.key)}>
           Show more ({left} left)
         </button>
       )}
     </section>
   );
-}
+});
 
-function KanbanCard({
+const NO_KIDS: ViewNode[] = [];
+
+const KanbanCard = memo(function KanbanCard({
   server,
   card,
   today,
@@ -570,11 +616,13 @@ function KanbanCard({
   kids: ViewNode[];
   selected: boolean;
   onOpen: (id: number) => void;
-  /** A long-press or right-click on the card, at a point in viewport pixels. */
-  onMenu: (x: number, y: number, via: MenuVia) => void;
+  /** A long-press or right-click on a card, at a point in viewport pixels. */
+  onMenu: (id: number, x: number, y: number, via: MenuVia) => void;
 }): ReactElement {
-  const menu = useNodeMenu(onMenu);
   const n = card.node;
+  const menu = useNodeMenu(
+    useCallback((x: number, y: number, via: MenuVia) => onMenu(n.id, x, y, via), [onMenu, n.id]),
+  );
   const ms = markers(n, today);
   const prio = n.effective_priority;
   const type = typeOf(n);
@@ -622,7 +670,7 @@ function KanbanCard({
       <DocIndicators node={n} server={server} className="card-docs" />
     </div>
   );
-}
+});
 
 function Message({
   title,
