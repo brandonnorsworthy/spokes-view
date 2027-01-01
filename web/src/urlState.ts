@@ -39,6 +39,20 @@ export function withNext(params: URLSearchParams, next: boolean): void {
   else params.delete(NEXT_PARAM);
 }
 
+/** URL parameter for the 3D globe. */
+export const THREE_D_PARAM = "3d";
+
+/** Whether the 3D globe is on, from `3d=1`. */
+export function threeDFrom(search: string): boolean {
+  return new URLSearchParams(search).get(THREE_D_PARAM) === "1";
+}
+
+/** Writes the 3D globe into `params`: `3d=1`, removed when off. */
+export function withThreeD(params: URLSearchParams, on: boolean): void {
+  if (on) params.set(THREE_D_PARAM, "1");
+  else params.delete(THREE_D_PARAM);
+}
+
 /** The tree page on `server`, carrying the current Show switches and "Only what's next". */
 export function treeUrl(server: string, show?: Shown, next?: boolean): string {
   const q = new URLSearchParams({ server });

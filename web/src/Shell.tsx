@@ -274,6 +274,7 @@ function SheetSections({
           onToggleDropped={sidebar.onToggleDropped}
           nextOnly={sidebar.nextOnly}
           onToggleNext={sidebar.onToggleNext}
+          threeD={sidebar.threeD}
         />
       </section>
       <section className="side-section sheet-server" aria-labelledby="sheet-server">

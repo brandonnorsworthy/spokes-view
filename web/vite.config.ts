@@ -8,5 +8,6 @@ export default defineConfig({
   server: {
     proxy: { "/api": "http://127.0.0.1:8788" },
   },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // Stylesheets are left out of tests unless asked for; the palette test reads two.
+  test: { environment: "node", include: ["src/**/*.test.ts"], css: true },
 });

@@ -223,6 +223,14 @@
   font-size: var(--fs-sm);
   cursor: pointer;
 }
+.side-switch.off {
+  color: var(--muted);
+  cursor: default;
+}
+.side-switch-why {
+  display: block;
+  font-size: var(--fs-xs);
+}
 .side-foot {
   margin-top: auto;
   display: flex;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadPrefs, savePrefs, viewFrom, type Prefs } from "./prefs";
+import { initialThreeD, loadPrefs, persistThreeD, savePrefs, viewFrom, type Prefs } from "./prefs";
 
 function stubStorage(impl: Partial<Storage>) {
   vi.stubGlobal("localStorage", impl);
@@ -71,5 +71,47 @@ describe("viewFrom", () => {
 
   it("treats a next param that is not 1 as off", () => {
     expect(viewFrom("?next=0", saved).nextOnly).toBe(false);
+  });
+});
+
+describe("the 3D choice", () => {
+  function page(search: string) {
+    const m = new Map<string, string>();
+    stubStorage({
+      getItem: (k) => m.get(k) ?? null,
+      setItem: (k, v) => void m.set(k, v),
+      removeItem: (k) => void m.delete(k),
+    });
+    const location = { href: `http://h/${search}`, search };
+    vi.stubGlobal("window", {
+      location,
+      history: {
+        replaceState: (_: unknown, __: string, url: string | URL) => {
+          location.href = new URL(String(url), location.href).href;
+          location.search = new URL(location.href).search;
+        },
+      },
+    });
+    return location;
+  }
+
+  it("is off until chosen, then lasts in storage and the URL", () => {
+    const at = page("?server=s");
+    expect(initialThreeD()).toBe(false);
+    persistThreeD(true);
+    expect(at.search).toBe("?server=s&3d=1");
+    expect(initialThreeD("?server=s")).toBe(true);
+    persistThreeD(false);
+    expect(at.search).toBe("?server=s");
+    expect(initialThreeD()).toBe(false);
+  });
+
+  it("follows the URL over the saved choice, and other pages' saves leave it alone", () => {
+    page("");
+    expect(initialThreeD("?3d=1")).toBe(true);
+    persistThreeD(true);
+    savePrefs(OFF);
+    expect(initialThreeD("")).toBe(true);
+    expect(initialThreeD("?3d=0")).toBe(false);
   });
 });

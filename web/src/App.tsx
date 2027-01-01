@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -22,6 +24,8 @@ import { areaOf, areaSlots } from "./areas";
 import { DetailPanel, type DetailState } from "./DetailPanel";
 import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
+import { CRASHED, diedStarting, gpuProblem, markStarting } from "./globe/gpu";
+import { GlobeBoundary } from "./globe/GlobeBoundary";
 import { Graph, type Glow, type MenuVia } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
@@ -29,7 +33,7 @@ import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
 import { copyActions, docActions, NodeActions } from "./NodeActions";
 import { nextOnlyKeep } from "./nextOnly";
-import { initialView, persistView } from "./prefs";
+import { initialThreeD, initialView, persistThreeD, persistView } from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
 import { togglesForHit } from "./searchQuery";
@@ -60,6 +64,9 @@ import {
   type Store,
 } from "./treeStore";
 import type { Crumb, NodeLink, SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
+
+/** three.js and the 3D globe: fetched only when 3D is turned on. */
+const Globe = lazy(() => import("./globe/Globe"));
 
 /** Levels loaded on a server's first load, and per branch opened later. */
 const FIRST_DEPTH = 3;
@@ -170,6 +177,14 @@ function useCompact(): boolean {
 const CAPPED_NOTE =
   "Large tree: the node limit cut the full load short, so some next steps may be missing.";
 
+/** Whether the page opens in 3D, and what to say when it was asked for but did not work out. */
+function openingThreeD(): { on: boolean; note: string | null } {
+  if (!initialThreeD()) return { on: false, note: null };
+  if (diedStarting()) return { on: false, note: CRASHED };
+  const problem = gpuProblem();
+  return { on: problem === null, note: problem && `3D globe: ${problem.toLowerCase()}.` };
+}
+
 /** Every loaded node that has loaded children: all of them open. */
 function allBranches(store: Store): Set<number> {
   const out = new Set<number>();
@@ -199,6 +214,12 @@ export function App(): ReactElement {
   const [view] = useState(initialView);
   const [shown, setShown] = useState<Shown>(view.shown);
   const [nextOnly, setNextOnly] = useState(view.nextOnly);
+  const [opening] = useState(openingThreeD);
+  const [threeD, setThreeD] = useState(opening.on);
+  /** Why 3D is not showing although it was asked for. */
+  const [threeDNote, setThreeDNote] = useState(opening.note);
+  /** Undefined until the browser has been checked. */
+  const [noThreeD, setNoThreeD] = useState<string | null | undefined>(undefined);
   const [slices, setSlices] = useState<Slice[]>([]);
   const [tree, setTree] = useState<TreeState>({ kind: "idle" });
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -257,16 +278,27 @@ export function App(): ReactElement {
   const detailRef = useRef(detail);
   const shownRef = useRef(shown);
   const nextOnlyRef = useRef(nextOnly);
+  const threeDRef = useRef(threeD);
   useLayoutEffect(() => {
     slicesRef.current = slices;
     detailRef.current = detail;
     shownRef.current = shown;
     nextOnlyRef.current = nextOnly;
-  }, [slices, detail, shown, nextOnly]);
+    threeDRef.current = threeD;
+  }, [slices, detail, shown, nextOnly, threeD]);
 
   useEffect(() => {
     persistView({ shown, nextOnly });
   }, [shown, nextOnly]);
+  useEffect(() => persistThreeD(threeD), [threeD]);
+  // The check opens a graphics context, so it waits until the page is up.
+  useEffect(() => {
+    if (opening.note === CRASHED) markStarting(false);
+    const t = window.setTimeout(() => setNoThreeD(gpuProblem()), 300);
+    return () => window.clearTimeout(t);
+  }, [opening]);
+  /** The branches that were open in 2D, for the way back. Null: opened straight in 3D. */
+  const openIn2d = useRef<Set<number> | null>(null);
   /** Bumped on every server or Show switch; stale responses are dropped. */
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
@@ -283,7 +315,8 @@ export function App(): ReactElement {
   const store = useMemo(() => buildStore(slices.map((s) => s.data)), [slices]);
 
   // Load (or reload) a server. `keep` keeps expansion and selection (a Show switch).
-  // `whole` loads the full tree (depth EXPAND_ALL_DEPTH, under the node cap) for "Only what's next".
+  // `whole` loads the full tree (depth EXPAND_ALL_DEPTH, under the node cap) for "Only what's next"
+  // and for the 3D globe, which starts with every branch open.
   // Resolves to the slices it loaded, or null when it failed or was overtaken.
   const load = useCallback(async (name: string, show: Shown, keep: boolean, whole: boolean) => {
     const gen = ++generation.current;
@@ -355,12 +388,15 @@ export function App(): ReactElement {
     (name: string) => {
       rememberServer(name);
       // Node ids belong to one server: another server starts from its whole tree.
-      if (serverRef.current !== null && serverRef.current !== name) setIsolated(null);
+      if (serverRef.current !== null && serverRef.current !== name) {
+        setIsolated(null);
+        openIn2d.current = null;
+      }
       serverRef.current = name;
       setServer(name);
       setActiveArea(null);
       setFocusRequest(null);
-      void load(name, shownRef.current, false, nextOnlyRef.current);
+      void load(name, shownRef.current, false, nextOnlyRef.current || threeDRef.current);
     },
     [load],
   );
@@ -383,7 +419,7 @@ export function App(): ReactElement {
 
   const changeShown = (next: Shown) => {
     setShown(next);
-    if (server) void load(server, next, true, nextOnly);
+    if (server) void load(server, next, true, nextOnly || threeD);
   };
   const toggleDone = () => changeShown({ ...shown, done: !shown.done });
   const toggleDropped = () => changeShown({ ...shown, dropped: !shown.dropped });
@@ -392,15 +428,17 @@ export function App(): ReactElement {
     const next = !nextOnly;
     setNextOnly(next);
     setExpandNote(null);
+    // What was open in 2D belonged to the other setting.
+    openIn2d.current = null;
     const whole = slices[0]?.q.depth === EXPAND_ALL_DEPTH && slices[0].q.root === ROOT_ID;
     if (next && server && !whole) {
       // Next steps sit deep: load the whole tree first; the fit follows the load.
       void load(server, shown, true, true);
       return;
     }
-    if (next) {
+    if (next || threeD) {
       setExpanded(allBranches(store));
-      if (store.truncated) setExpandNote(CAPPED_NOTE);
+      if (next && store.truncated) setExpandNote(CAPPED_NOTE);
     } else if (whole) {
       // Keep the loaded data, but go back to a first-view opening.
       setExpanded(initialExpansion(store, initialBudget(window.innerWidth)));
@@ -668,10 +706,10 @@ export function App(): ReactElement {
         return;
       }
       setShown(next);
-      const slices = await load(server, next, true, nextOnly);
+      const slices = await load(server, next, true, nextOnly || threeD);
       if (slices) await jump(hit.id, { show: next, slices });
     },
-    [server, shown, nextOnly, load, jump],
+    [server, shown, nextOnly, threeD, load, jump],
   );
 
   // `?node=<id>` (a hit picked on another page): once the tree is ready, jump to it.
@@ -690,6 +728,7 @@ export function App(): ReactElement {
     async (from: number = ROOT_ID) => {
       if (!server || expandingAll || tree.kind !== "ready") return;
       const gen = generation.current;
+      const in3d = threeDRef.current;
       setExpandingAll(true);
       setExpandNote(null);
       let work = slicesRef.current;
@@ -717,6 +756,8 @@ export function App(): ReactElement {
           plan = fullExpansion(buildStore(work.map((s) => s.data)), EXPAND_ALL_LIMIT, from);
         }
         setSlices(work);
+        // Left for the other view meanwhile, which has its own open branches.
+        if (threeDRef.current !== in3d) return;
         if (from === ROOT_ID) {
           setExpanded(plan.expanded);
           setFitKey((k) => k + 1);
@@ -739,6 +780,55 @@ export function App(): ReactElement {
     [server, expandingAll, tree.kind, shown],
   );
 
+  // ---- the 3D globe ----
+  /** Every branch open, loading the whole tree first when it is not. What was open is kept. */
+  const enterThreeD = () => {
+    if (noThreeD) return;
+    openIn2d.current = expanded.size > 0 ? expanded : null;
+    threeDRef.current = true;
+    setThreeD(true);
+    setThreeDNote(null);
+    const whole = slices[0]?.q.depth === EXPAND_ALL_DEPTH && tree.kind === "ready";
+    if (whole) setExpanded(allBranches(store));
+    else if (server) void load(server, shown, slices.length > 0, true);
+  };
+
+  /** Back to 2D with the branches that were open there, and the way to the selected node. */
+  const leaveThreeD = useCallback(
+    (note: string | null) => {
+      threeDRef.current = false;
+      setThreeD(false);
+      setThreeDNote(note);
+      setExpandNote(null);
+      const open = new Set(
+        openIn2d.current ??
+          (nextOnly
+            ? allBranches(store)
+            : initialExpansion(store, initialBudget(window.innerWidth))),
+      );
+      openIn2d.current = null;
+      for (const id of [selected, isolated])
+        if (id !== null) for (const a of ancestors(store, id)) open.add(a);
+      if (isolated !== null) open.add(isolated);
+      setExpanded(open);
+      setFitKey((k) => k + 1);
+      // A whole-tree load still on its way would open everything again.
+      if (tree.kind === "loading" && server) void load(server, shown, slices.length > 0, nextOnly);
+    },
+    [store, selected, isolated, nextOnly, tree.kind, server, shown, slices.length, load],
+  );
+
+  // A tree over the server's node cap comes in parts: fetch the rest, up to the drawing limit.
+  const toppedUp = useRef(0);
+  useEffect(() => {
+    if (!threeD || tree.kind !== "ready" || toppedUp.current === generation.current) return;
+    const t = window.setTimeout(() => {
+      toppedUp.current = generation.current;
+      if (store.truncated) void expandAll();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [threeD, tree.kind, store, expandAll]);
+
   const collapseAll = () => {
     // Back to the root and its direct children.
     setExpanded(new Set([ROOT_ID]));
@@ -751,7 +841,7 @@ export function App(): ReactElement {
     if (!server || refreshBusy.current || tree.kind === "loading") return;
     const current = slicesRef.current;
     if (current.length === 0) {
-      void load(server, shown, false, nextOnly);
+      void load(server, shown, false, nextOnly || threeD);
       return;
     }
     refreshBusy.current = true;
@@ -775,8 +865,16 @@ export function App(): ReactElement {
       if (gen !== generation.current) return;
       const changed = results.some((r, i) => r !== current[i]);
       if (changed) {
-        setSlices(results.filter((r): r is Slice => r !== null));
+        const next = results.filter((r): r is Slice => r !== null);
+        setSlices(next);
         setChangedAt(new Date());
+        if (threeDRef.current) {
+          // A node that just got its first child opens, like everything else on the globe.
+          const before = allBranches(buildStore(current.map((s) => s.data)));
+          const after = allBranches(buildStore(next.map((s) => s.data)));
+          const fresh = [...after].filter((id) => !before.has(id));
+          if (fresh.length > 0) setExpanded((ex) => new Set([...ex, ...fresh]));
+        }
       }
       setCheckedAt(new Date());
       setRefreshError(null);
@@ -791,7 +889,7 @@ export function App(): ReactElement {
       refreshBusy.current = false;
       setRefreshing(false);
     }
-  }, [server, tree.kind, shown, nextOnly, load, loadDetail]);
+  }, [server, tree.kind, shown, nextOnly, threeD, load, loadDetail]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -820,19 +918,18 @@ export function App(): ReactElement {
   const menuNode = menu ? store.nodes.get(menu.id) : undefined;
 
   // The tree is laid out from the isolated node when it is known, else from the root.
-  const layout = useMemo(() => {
-    const layoutFrom = isolated !== null && store.nodes.has(isolated) ? isolated : ROOT_ID;
+  const layoutFrom = isolated !== null && store.nodes.has(isolated) ? isolated : ROOT_ID;
+  const childrenOf = useMemo(() => {
     const keep = nextOnly ? nextOnlyKeep(store.nodes.values(), layoutFrom) : null;
-    return layoutRadial(
-      layoutFrom,
-      (id) => {
-        if (!expanded.has(id)) return [];
-        const kids = knownChildren(store, id);
-        return keep ? kids.filter((k) => keep.has(k)) : kids;
-      },
-      undefined,
-    );
-  }, [store, expanded, nextOnly, isolated]);
+    return (id: number): readonly number[] => {
+      const kids = knownChildren(store, id);
+      return keep ? kids.filter((k) => keep.has(k)) : kids;
+    };
+  }, [store, nextOnly, layoutFrom]);
+  const layout = useMemo(
+    () => layoutRadial(layoutFrom, (id) => (expanded.has(id) ? childrenOf(id) : []), undefined),
+    [layoutFrom, childrenOf, expanded],
+  );
   const isoNode = isolated !== null ? store.nodes.get(isolated) : undefined;
 
   // A find pick glows once; the glow is dropped after it has played.
@@ -984,7 +1081,7 @@ export function App(): ReactElement {
     : "Replay needs Spokes 0.4.0 or later";
   const replayLabel = replay?.kind === "loading" ? "Loading history…" : "Replay";
 
-  let body: ReactElement;
+  let body: ReactElement | null;
   if (serversError) {
     body = <Message title="Cannot load the server list">{serversError}</Message>;
   } else if (!servers) {
@@ -996,7 +1093,7 @@ export function App(): ReactElement {
       <TreeError
         error={tree.error}
         server={server ?? ""}
-        onRetry={() => server && void load(server, shown, false, nextOnly)}
+        onRetry={() => server && void load(server, shown, false, nextOnly || threeD)}
       />
     );
   } else if (tree.kind === "loading" && slices.length === 0) {
@@ -1036,6 +1133,9 @@ export function App(): ReactElement {
       );
   } else if (root && isolated !== null && !isoNode) {
     body = <Message title={`Loading ${spokeId(isolated)}…`} />;
+  } else if (root && threeD) {
+    // The globe shows it, under anything else this page has to say.
+    body = null;
   } else if (root) {
     body = (
       <Graph
@@ -1170,7 +1270,35 @@ export function App(): ReactElement {
         </div>
       )}
       <div className="main tree-main">
-        {body}
+        {threeD && (
+          <GlobeBoundary onFail={leaveThreeD}>
+            <Suspense fallback={body === null && <Message title="Loading the 3D globe…" />}>
+              <Globe
+                layout={layout}
+                store={store}
+                rootId={layoutFrom}
+                childrenOf={childrenOf}
+                expanded={expanded}
+                loading={loading}
+                selected={selected}
+                fitKey={fitKey}
+                onSelect={select}
+                onToggle={(id) => void toggle(id)}
+                onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
+                areaSlotOf={areaSlotOf}
+                focusRequest={focusRequest}
+                linksRequest={linksRequest}
+                dimOutside={activeArea}
+                compact={compact}
+                highlight={glowFound}
+                covered={body !== null}
+                onFail={leaveThreeD}
+              />
+            </Suspense>
+          </GlobeBoundary>
+        )}
+        {/* A replay still plays on the 2D map, over the globe. */}
+        {threeD && ready ? <div className="globe-cover">{body}</div> : body}
         {ready && replay?.kind === "ready" && (
           <ReplayBar
             scope={scopeLabel(
@@ -1203,6 +1331,14 @@ export function App(): ReactElement {
           <div className="notice warn floating replay-error" role="alert">
             {replay.message}{" "}
             <button type="button" className="btn" onClick={() => setReplay(null)}>
+              OK
+            </button>
+          </div>
+        )}
+        {threeDNote && (
+          <div className="notice warn floating replay-error" role="alert">
+            {threeDNote}{" "}
+            <button type="button" className="btn" onClick={() => setThreeDNote(null)}>
               OK
             </button>
           </div>
@@ -1273,6 +1409,11 @@ export function App(): ReactElement {
           onToggleDropped: toggleDropped,
           nextOnly,
           onToggleNext: toggleNextOnly,
+          threeD: {
+            on: threeD,
+            problem: noThreeD ?? null,
+            onToggle: () => (threeD ? leaveThreeD(null) : enterThreeD()),
+          },
           serverName: server,
           server: (
             <label className="picker">

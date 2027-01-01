@@ -25,7 +25,7 @@ export default tseslint.config(
   },
   {
     // @types/three builds its nodes from call signatures, which this rule takes for forged classes.
-    files: ["bench/**/*.ts"],
+    files: ["bench/**/*.ts", "src/globe/**/*.{ts,tsx}"],
     rules: { "@typescript-eslint/no-unsafe-class-instance-assignment": "off" },
   },
 );
