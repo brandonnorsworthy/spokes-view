@@ -1,0 +1,111 @@
+/* What changed in each version: a centred dialog, and a full screen on a phone. */
+.changelog {
+  width: min(620px, calc(100vw - 2 * var(--sp-5)));
+  max-width: none;
+  max-height: min(720px, calc(100dvh - 2 * var(--sp-5)));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  box-shadow: var(--lift);
+}
+.changelog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+.changelog-box {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.changelog-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+.changelog-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.changelog-list {
+  min-height: 0;
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.changelog-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.changelog-list section + section {
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.changelog-list h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+}
+.changelog-list time,
+.changelog-here {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.changelog-here {
+  color: var(--accent);
+}
+.changelog-list h4 {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: var(--fs-sm);
+}
+.changelog-list p {
+  margin: var(--sp-2) 0 0;
+}
+.changelog-list .changelog-newer {
+  margin: 0 0 var(--sp-4);
+}
+.changelog-newer a {
+  color: var(--in-progress);
+}
+.changelog-list ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.changelog-list li + li {
+  margin-top: var(--sp-1);
+}
+@media (max-width: 760px) {
+  .changelog {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .changelog-box {
+    height: 100%;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .changelog-head {
+    padding-left: var(--sp-4);
+  }
+  .changelog-list {
+    flex: 1;
+    padding: var(--sp-4);
+  }
+  .changelog-close {
+    min-height: 44px;
+  }
+}

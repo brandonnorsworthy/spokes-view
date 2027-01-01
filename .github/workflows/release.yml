@@ -3,7 +3,8 @@
 # (tags: X.Y.Z + sha-<short>). Release process: tag vX.Y.Z on a green main.
 #
 # Gating: the `release` job needs the reusable `ci` workflow (front-end checks, fmt, clippy, tests,
-# Docker build) to pass first. Only `release` gets `packages: write`.
+# Docker build) to pass first. Only `release` gets `packages: write`, and only `notes` can write a
+# GitHub release. A version tag without an entry in CHANGELOG.md stops before anything is built.
 name: release
 
 on:
@@ -23,8 +24,30 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # A version tag needs its part of CHANGELOG.md, which becomes the release's description.
+  changelog:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find this version's notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          .github/release-notes.sh "${TAG#v}" > notes.md
+          cat notes.md
+      - name: Keep the notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes.md
+
   release:
-    needs: ci
+    needs: [ci, changelog]
+    # `changelog` is skipped on a push to main, which must not skip this too.
+    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.changelog.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -96,3 +119,22 @@ jobs:
           name: trivy-report
           path: trivy-report.txt
           if-no-files-found: ignore
+
+  notes:
+    needs: [changelog, release]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Get the notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md

@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-<p align="center"><b>See what your agents are doing. A read-only web view of your <a href="https://github.com/brandonnorsworthy/spokes">Spokes</a> tree: radial map, Kanban, backlog, tracked epics and replay.</b></p>
+<p align="center"><b>See what your agents are doing. A read-only web view of your <a href="https://github.com/brandonnorsworthy/spokes">Spokes</a> tree: radial map, 3D globe, Kanban, backlog, tracked epics and replay.</b></p>
 
 > 🤖 **Agent?** Read [`docs/AGENTS.md`](docs/AGENTS.md). It covers setup, ports, troubleshooting and how each view maps to Spokes data.
 
@@ -124,6 +124,7 @@ If a Spokes server sets `SPOKES_ALLOWED_HOSTS`, the host in its URL here must be
 | Replay | Play a branch's history back with each change glowing | ✅ Done |
 | Phase 1 | Find things: search and jump ✅, ID search ✅; other filters and deep links | 🚧 Current |
 | Phase 2 | Mobile-first redesign: tab bar, boards on a phone, details sheet, Isolate, Tracked | ✅ Done |
+| 3D globe | The tree on a sphere you can turn, in five themes, off by default | ✅ Done |
 | Phase 3 | Authentication, so it can be reached beyond the LAN | Not started |
 | Phase 4 | View other trees with the same API shape | Not started |
 
