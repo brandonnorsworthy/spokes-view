@@ -26,6 +26,7 @@ import { buildPipeline, type GlobePipeline } from "./pipeline";
 import { AutoQuality, FrameTimes, LEVELS, type Level, type Quality } from "./quality";
 import type { GlobeTheme } from "./theme";
 import type { Mode } from "./themes";
+import { buildPainting } from "./themes/painting";
 import { World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
 
 /** The parts of three's backends read here; its own types leave them out. */
@@ -299,7 +300,10 @@ export class Engine {
     const spec = { ...LEVELS[level], clustered };
     const world = new World(renderer, theme, mode, spec, colours);
     this.world = world;
-    this.pipeline = buildPipeline(renderer, world, spec, this.scale, this.plain);
+    const own = { level, calm: () => this.calm.matches, wake: this.draw };
+    this.pipeline =
+      buildPainting(renderer, world, colours, this.scale, own) ??
+      buildPipeline(renderer, world, spec, this.scale, this.plain);
     this.level = level;
     if (this.tree) world.setTree(this.tree.layout, this.tree.shown, this.tree.look);
     world.setLinks(this.links);
@@ -613,7 +617,8 @@ export class Engine {
     this.frames += 1;
     if (this.frames === STABLE_FRAMES) markStarting(false);
     this.settle = moving ? pipeline.settleFrames : this.settle - 1;
-    const again = moving || this.settle > 0 || this.frames < STABLE_FRAMES;
+    const going = pipeline.busy?.() ?? false;
+    const again = going || moving || this.settle > 0 || this.frames < STABLE_FRAMES;
     this.rolling = again;
     if (again) this.draw();
     if (this.statsBox && (!again || this.frames % 15 === 0)) this.showStats(this.statsBox);

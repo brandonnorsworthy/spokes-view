@@ -27,6 +27,7 @@ import type {
   Form,
   GlobeTheme,
   LineStyle,
+  LinkState,
   NodeParts,
   NodeState,
   Part,
@@ -318,6 +319,22 @@ export class World {
     for (const b of this.bodies) if (b.shown && b.size > 0.01) yield b;
   }
 
+  /** For a theme that draws everything itself: the nodes, the lit links, and a number that is a
+   *  new one whenever any of them changed. */
+  changes = 0;
+  view: View | null = null;
+  get states(): readonly NodeState[] {
+    return this.bodies;
+  }
+  litLinks(): LinkState[] {
+    return this.links.flatMap((l) => {
+      const [from, to] = [this.index.get(l.from), this.index.get(l.to)];
+      const lit = l.strong ? 3 : 2 * Math.max(this.lit(l.from), this.lit(l.to));
+      if (from === undefined || to === undefined || lit < 0.01) return [];
+      return [{ from, to, colour: this.linkColours[l.kind], lit }];
+    });
+  }
+
   /** Lets the slow glows go on for `dt` seconds. */
   pass(dt: number): void {
     this.time.value = (this.time.value + dt) % 1000;
@@ -398,6 +415,7 @@ export class World {
 
   /** Copies every node's current state into the buffers the graphics card reads. */
   private write(): void {
+    this.changes += 1;
     const { nodes, near, places, edges, gems, rings, lines } = this;
     if (!edges || !rings) return;
     for (let i = 0; i < MOST_NEAR; i++) near?.hide(i);
@@ -523,6 +541,7 @@ export class World {
 
   /** Points the camera, and keeps the light and the fading with it. */
   look(view: View, size: Size, radius: number, scale: number): void {
+    this.view = view;
     const at = pose(view);
     const { eye, right, up, back } = at;
     const turn = new Matrix4().makeBasis(

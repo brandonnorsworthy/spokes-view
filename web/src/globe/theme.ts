@@ -13,10 +13,11 @@ import type {
   UniformNode,
   WebGPURenderer,
 } from "three/webgpu";
-import type { Pose } from "./camera";
+import type { Pose, View } from "./camera";
 import type { Layout3d, Node3d } from "./layout3d";
-import type { LevelSpec } from "./quality";
+import type { Level, LevelSpec } from "./quality";
 import type { Mode } from "./themes";
+import type { GlobeColours } from "./world";
 
 /** What kind of body a node gets. */
 export type Form = "star" | "sphere" | "gem" | "area";
@@ -38,6 +39,10 @@ export interface NodeState {
   readonly hover: number;
   readonly dim: number;
   readonly selected: number;
+  /** 0 to 1: on the way from the core to the selected node. */
+  readonly path: number;
+  /** Whether it is on the globe; otherwise it is on its way into the node it is folded into. */
+  readonly shown: boolean;
   /** Part of it that is done, or null for one without a ring. */
   readonly progress: number | null;
 }
@@ -154,7 +159,64 @@ export interface ThemeContext {
   core: string;
 }
 
+/** A dependency that is lit up, between two nodes by their index. */
+export interface LinkState {
+  readonly from: number;
+  readonly to: number;
+  readonly colour: Color;
+  /** 0 upward; 3 for the selected node's own. */
+  readonly lit: number;
+}
+
+export interface PaintContext {
+  renderer: WebGPURenderer;
+  level: Level;
+  mode: Mode;
+  colours: GlobeColours;
+  /** Whether nothing may move by itself. */
+  calm: () => boolean;
+  /** Asks for a frame when something became ready between frames. */
+  wake: () => void;
+}
+
+/** Everything there is to draw in one frame. */
+export interface PaintFrame {
+  camera: PerspectiveCamera;
+  view: View;
+  /** Distance of the furthest node on the globe from the core. */
+  radius: number;
+  /** Drawn size in device pixels. */
+  width: number;
+  height: number;
+  /** Parents first; the core is the first one. */
+  nodes: readonly NodeState[];
+  links: readonly LinkState[];
+  /** Whether nodes or links, or the camera, are not what they were a frame ago. */
+  changed: boolean;
+  moved: boolean;
+  /** Seconds since the last frame. */
+  step: number;
+}
+
+/** A theme's own way to the whole picture. */
+export interface Painter {
+  /** Draws the finished picture, in the screen's own colours. */
+  draw: (frame: PaintFrame) => void;
+  /** Auto asks for less (below 1) when the card cannot keep up with the level. */
+  setEffort: (effort: number) => void;
+  /** Frames to keep drawing after everything has stopped. */
+  settleFrames: number;
+  /** Whether something of its own is still moving. It must come to an end by itself. */
+  busy?: () => boolean;
+  dispose: () => void;
+}
+
 export interface GlobeTheme {
+  /**
+   * Draws the whole picture in place of everything below `post`, which then goes unused. The globe
+   * still decides where things are and what state they are in (`painted` makes such a theme).
+   */
+  paint?: (context: PaintContext) => Painter;
   /** Changes to the globe's palette (globe.css), names' colours included, for each mode. */
   css?: Partial<Record<Mode, Record<`--${string}`, string>>>;
   /** Radius of the core as drawn, next to its size in the layout. */
