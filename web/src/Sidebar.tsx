@@ -265,7 +265,7 @@ export function ShowSwitches({
 
 function ThemePicker({ threeD }: { threeD: ThreeDSwitch }): ReactElement {
   return (
-    <label className="side-quality">
+    <label className="side-quality stacked">
       <span>3D theme</span>
       <select value={threeD.theme} onChange={(e) => threeD.onTheme(e.target.value)}>
         {THEMES.map((t) => (

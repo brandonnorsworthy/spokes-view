@@ -423,7 +423,14 @@ export class Engine {
     return p ? nodeView(this.view, p, reach, lift) : this.view;
   }
 
+  /** Where to go once the opening has its starting point. */
+  private next: (() => View) | null = null;
+
   private fly(to: () => View, ms = FLY_MS): void {
+    if (!this.opened) {
+      this.next = to;
+      return;
+    }
     this.spin = { yaw: 0, pitch: 0, at: 0 };
     this.fitted = false;
     this.flight = { from: this.view, to, start: null, ms };
@@ -455,6 +462,9 @@ export class Engine {
     this.view = { ...end, yaw: end.yaw - 0.9, distance: end.distance * 1.5 };
     this.fly(() => ({ ...this.fitNow(), yaw: end.yaw, pitch: end.pitch }), OPENING_MS);
     this.fitted = true;
+    // Asked for before there was a globe: it closes in on that instead.
+    if (this.next) this.fly(this.next, OPENING_MS);
+    this.next = null;
   }
 
   /** Glides to a node, `lift` above the middle (a part of the height). */

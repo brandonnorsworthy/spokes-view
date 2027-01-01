@@ -24,6 +24,7 @@ import {
   facing,
   focusOf,
   Instances,
+  mostOf,
   paint as paintOf,
   pixel,
   rankOf,
@@ -31,8 +32,10 @@ import {
   Sheet,
   shoulder,
   thread,
+  tinted,
   toned,
   toView,
+  within,
   type F,
   type Rank,
   type V3,
@@ -56,7 +59,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
   const green = c3(new Color(colours.done));
   const gold = new Color(colours.focus);
 
-  const tint = (c: Color): Color => (dark ? toned(c, 1.25, 0.6) : toned(c, 1.35, 0.41));
+  const tint = tinted((c) => (dark ? toned(c, 1.25, 0.6) : toned(c, 1.5, 0.42)));
 
   /** How far out of focus something at this depth is, in pixels of radius. */
   const blurred = (z: F): F =>
@@ -66,8 +69,8 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
         .sub(float(1).div(z.max(0.05))),
     )
       .mul(lensHeight)
-      .mul(0.2)
-      .min(height.mul(0.05));
+      .mul(dark ? 0.05 : 0.025)
+      .min(height.mul(dark ? 0.007 : 0.003));
 
   // Threads first, so points sit on their ends.
   const lines = new Instances({ lineFrom: 3, lineTo: 3, hueA: 3, hueB: 4, lit: 4 }).strips(10);
@@ -94,7 +97,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
       .mul(1.5)
       .add(lit.x.mul(0.5))
       .add(end.w.mul(1.4))
-      .add(dark ? 0.4 : 0.62);
+      .add(dark ? 0.4 : 0.8);
     const m = bin.keep(paintOf(dark ? "add" : "over"));
     m.vertexNode = t.vertex;
     const a = on.mul(gain);
@@ -102,7 +105,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     scene.add(lines.mesh(m, 1));
   }
 
-  const dots = new Instances({ middle: 4, hue: 4, glyph: 2, lit: 4 }).quads();
+  const dots = new Instances({ middle: 4, hue: 4, glyph: 3, lit: 4 }).quads();
   bin.keep(dots.geometry);
   {
     const middle = attr.v4("middle");
@@ -111,7 +114,10 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const px = z.max(0.05).mul(pixel);
     const state = attr.v4("lit");
     const grow = state.x.mul(0.7).add(state.y.mul(0.5)).add(1);
-    const own = middle.w.mul(grow).div(px).max(0.95);
+    const own = within(middle.w, attr.v3("glyph").z, middle.xyz)
+      .mul(grow)
+      .div(px)
+      .max(dark ? 0.95 : 1.3);
     const blur = blurred(z).mul(state.x.max(state.y).mul(0.85).oneMinus());
     const halo = own
       .mul(dark ? 9 : 10)
@@ -126,26 +132,23 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const reach = varying(halo);
     const hue = varying(attr.v4("hue"));
     const lit = varying(state);
-    const glyph = varying(attr.v2("glyph"));
+    const glyph = varying(attr.v3("glyph"));
     const near = varying(smoothstep(0.8, 2.6, z));
 
-    // The pinprick, opened up by the lens: a disc that keeps its light, a little brighter at the rim.
     const disc = core.add(c);
-    const edge = core
-      .mul(0.55)
-      .add(c.mul(dark ? 0.16 : 0.5))
-      .add(0.5);
-    const body = smoothstep(disc.add(edge), disc.sub(edge), r);
-    const rim = smoothstep(disc.mul(0.55), disc, r)
-      .mul(c.div(c.add(6)))
-      .mul(0.8)
-      .add(1);
-    const thin = core.mul(core).div(disc.mul(disc)).pow(0.72);
-    const bulb = body.mul(rim).mul(thin);
-    // Falloff like light in clean air, brought to nothing at the edge of the sprite.
+    const thin = core.mul(core).div(disc.mul(disc)).pow(0.6);
+    // A filament no larger than a few pixels; its light falls off in the node's own colour, so close
+    // up it is a glowing thing with a middle and not a disc.
+    const wire = core.min(core.mul(0.3).add(1.9)).add(c.mul(0.6));
+    const filament = smoothstep(wire.add(0.7), wire.mul(0.25).sub(0.3), r).mul(thin);
+    const v = r.div(disc.mul(1.7).add(1));
+    const flesh = exp(v.mul(v).mul(-2.6))
+      .mul(smoothstep(1.2, 6, core))
+      .mul(thin);
+    // Like light in clean air, brought to nothing at the edge of the sprite.
     const u = r.div(reach);
     const fade = u.mul(u).oneMinus().max(0).pow(2);
-    const air = fade.div(r.div(disc).pow(2).mul(1.9).add(1)).mul(thin.pow(0.8));
+    const air = fade.div(r.div(disc).pow(2).mul(1.4).add(1)).mul(thin);
 
     const ring = mix(
       r.sub(core.mul(3.1)),
@@ -174,36 +177,27 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
       .mul(lit.w.mul(0.85).oneMinus())
       .mul(near);
     const ringHue = mix(hue.rgb, green, arc);
+    const bright = power.div(power.mul(0.3).add(1));
     if (dark) {
-      const white = mix(
-        hue.rgb,
-        vec3(1),
-        smoothstep(disc.mul(0.8), 0, r)
-          .mul(0.5)
-          .mul(power.div(power.add(1.6))),
-      );
-      const light = white
-        .mul(bulb)
-        .mul(power)
-        .add(hue.rgb.mul(hue.rgb).mul(1.15).mul(air).mul(power.mul(0.34)));
+      const light = mix(hue.rgb, vec3(1, 0.93, 0.82), 0.72)
+        .mul(filament)
+        .mul(bright.add(0.35))
+        .mul(1.9)
+        .add(hue.rgb.mul(flesh).mul(bright.mul(0.42).add(0.1)))
+        .add(hue.rgb.mul(air).mul(bright).mul(0.55));
       m.fragmentNode = vec4(light.add(ringHue.mul(line).mul(arc.mul(0.9).add(0.35))), 1);
     } else {
-      // A tight core whose middle is paler, like a lit filament, and a wide and very faint halo.
-      const firm = smoothstep(core.mul(1.15).add(0.6), core.mul(0.55).sub(0.2), r.sub(c.mul(0.9)));
-      const spot = firm
-        .mul(thin.pow(0.9))
-        .mul(power.mul(0.3).add(0.78).min(1))
-        .mul(lit.w.mul(0.8).oneMinus())
-        .mul(near);
-      const glow = air.mul(power.pow(0.5).mul(0.2)).min(0.34);
-      const a = spot.add(glow.mul(spot.oneMinus())).clamp(0, 0.97);
-      const heart = smoothstep(core.mul(0.6), 0, r)
-        .mul(smoothstep(2.2, 6, core))
-        .mul(core.div(disc).pow(2))
-        .mul(0.75);
-      const colour = mix(hue.rgb, vec3(1, 0.985, 0.95), heart.mul(spot));
-      const mark = line.mul(arc.mul(0.55).add(0.35)).clamp(0, 1);
-      m.fragmentNode = vec4(mix(colour.mul(a), ringHue, mark), a.add(mark.mul(a.oneMinus())));
+      // Ink with a light in it: full colour round a white-hot middle, and a wide, faint halo.
+      const faded = lit.w.mul(0.8).oneMinus().mul(near);
+      const firm = smoothstep(core.mul(1.1).add(0.7), core.mul(0.6).sub(0.2), r.sub(c.mul(0.7)));
+      const halo1 = air.mul(bright.mul(0.3)).min(0.3);
+      const a = firm.mul(thin.pow(0.2)).mul(0.96).max(flesh.mul(0.9)).max(halo1).mul(faded);
+      const hot = filament.mul(smoothstep(1.6, 4, core)).mul(faded);
+      const deep = mix(hue.rgb, hue.rgb.pow(vec3(1.5)), firm.mul(0.6));
+      const colour = mix(deep.mul(a), vec3(1.15, 1.1, 1), hot);
+      const mark = line.mul(arc.mul(0.45).add(0.65)).clamp(0, 1);
+      const all = a.add(hot.mul(a.oneMinus()));
+      m.fragmentNode = vec4(mix(colour, ringHue, mark), all.add(mark.mul(all.oneMinus())));
     }
     scene.add(dots.mesh(m, 2));
   }
@@ -240,10 +234,12 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     f.nodes.forEach((n, i) => {
       const rank = rankOf(n);
       const c = tints[i] ?? n.colour;
-      dots.set("middle", i, n.x, n.y, n.z, n.size * CORE[rank] * (n.glow > 0.5 ? 1.35 : 1));
+      dots.set("middle", i, n.x, n.y, n.z, n.full * CORE[rank] * (n.glow > 0.5 ? 1.35 : 1));
       dots.set("hue", i, c.r, c.g, c.b, POWER[rank] * (0.65 + n.glow * 2.3));
       // A circle round an area and a hexagon round an epic; what is done is green on a parent's.
-      dots.set("glyph", i, n.progress === null ? GLYPH[rank] : 1, n.progress ?? 0);
+      const glyph = n.progress === null ? GLYPH[rank] : 1;
+      // The ring is the largest thing drawn round it.
+      dots.set("glyph", i, glyph, n.progress ?? 0, mostOf(n, glyph > 0 ? 3.4 : 1.7));
       dots.set("lit", i, n.hover, n.selected, n.path, n.dim);
     });
     dots.changed();

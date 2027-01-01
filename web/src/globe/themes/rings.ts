@@ -26,14 +26,19 @@ import {
   Bin,
   eachLine,
   Instances,
+  mostOf,
   paint as paintOf,
   pixel,
   rankOf,
+  rows,
   Sheet,
   shoulder,
+  sizeNow,
   thread,
+  tinted,
   toned,
   toView,
+  within,
   type F,
   type Rank,
   type V3,
@@ -48,6 +53,10 @@ const SIZE: Record<Rank, number> = {
   parent: 0.215,
   leaf: 0.072,
 };
+/** Marks round an area. */
+const TICKS = 60;
+/** How much larger a dial gets when it is pointed at. */
+const SWELL = 0.2;
 const KIND: Record<Rank, number> = { leaf: 0, parent: 1, epic: 2, area: 3, root: 4 };
 /** Half the side of a dial's square, in radii of the dial. */
 const REACH = 2.1;
@@ -107,7 +116,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
   const scene = new Scene();
   const blend = dark ? "add" : "stain";
   const whole = 2 * Math.PI;
-  const tint = (c: Color): Color => (dark ? toned(c, 1.25, 0.6) : toned(c, 1.05, 0.44));
+  const tint = tinted((c) => (dark ? toned(c, 1.25, 0.6) : toned(c, 1.05, 0.4)));
   const c3 = (c: Color): V3 => vec3(c.r, c.g, c.b);
   const green = new Color(colours.done);
   const gold = new Color(colours.focus);
@@ -134,8 +143,8 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     hue: 4,
     width: 2,
   }).strips(200);
-  const spokes = new Instances({ lineFrom: 3, lineTo: 3, hue: 4, lit: 4 }).strips(6);
-  const dials = new Instances({ middle: 4, outward: 3, hue: 4, kind: 2, lit: 4 }).quads();
+  const spokes = new Instances({ lineFrom: 4, lineTo: 4, most: 2, hue: 4, lit: 4 }).strips(6);
+  const dials = new Instances({ middle: 4, outward: 3, hue: 4, kind: 3, lit: 4 }).quads();
   for (const set of [limbs, circles, spokes, dials]) bin.keep(set.geometry);
 
   // --- the shells themselves: nothing but a faint limb, like very thin glass ---
@@ -225,7 +234,14 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
   {
     const lit = attr.v4("lit");
     const half = lit.z.mul(0.45).add(0.55);
-    const t = thread(attr.v3("lineFrom"), attr.v3("lineTo"), half.mul(3.4).add(1));
+    // From rim to rim of the two dials, whatever size they have from here.
+    const [a, b] = [attr.v4("lineFrom"), attr.v4("lineTo")];
+    const most = attr.v2("most");
+    const way = b.xyz.sub(a.xyz);
+    const long = way.length().max(0.001);
+    const start = within(a.w, most.x, a.xyz).div(long).min(0.45);
+    const stop = within(b.w, most.y, b.xyz).div(long).oneMinus().max(0.55);
+    const t = thread(a.xyz.add(way.mul(start)), a.xyz.add(way.mul(stop)), half.mul(3.4).add(1));
     const h = varying(half);
     const on = varying(lit);
     const hue = varying(attr.v4("hue"));
@@ -245,7 +261,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
   {
     const middle = attr.v4("middle");
     const state = attr.v4("lit");
-    const kind = attr.v2("kind");
+    const kind = attr.v3("kind");
     const bead = kind.x.lessThan(0.5).select(float(1), float(0));
     // A dial lies on its shell, but leans toward the viewer, so it never shows only its edge.
     const sight = cameraPosition.sub(middle.xyz).normalize();
@@ -258,7 +274,9 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const high = normal.cross(level);
     // One that is pointed at lifts off it.
     const centre = middle.xyz.add(normal.mul(state.x.mul(0.3).add(state.y.mul(0.15))));
-    const size = middle.w.mul(state.x.mul(0.45).add(state.y.mul(0.2)).add(1));
+    const size = within(middle.w, kind.z, middle.xyz).mul(
+      state.x.mul(SWELL).add(state.y.mul(0.1)).add(1),
+    );
     const view = toView(centre);
     const px = view.z.negate().max(0.05).mul(pixel);
     const spread = size.mul(REACH).max(px.mul(3.2));
@@ -278,12 +296,12 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const air = varying(airOf(view.z.negate()));
     // Seen from low down a dial is thin: lines keep a pixel in that direction too.
     const aa = r.fwidth().max(one).mul(0.9);
-    const stroke = (d: F, half: number): F =>
-      smoothstep(aa.add(half), float(half).sub(aa), abs(d)).mul(
-        float(half * 2)
-          .div(aa.mul(1.6))
-          .clamp(0, 1),
-      );
+    // Lines stay hairlines: close up a dial grows, its lines do not. `most`: in hairs.
+    const hair = one.mul(rows.div(1000).max(1));
+    const stroke = (d: F, half: number, most = 1): F => {
+      const h = hair.mul(most).min(half);
+      return smoothstep(aa.add(h), h.sub(aa), abs(d)).mul(h.mul(2).div(aa.mul(1.6)).clamp(0, 1));
+    };
     const disc = (d: F): F => smoothstep(aa, aa.negate(), d);
     const halo = (d: F, k2: number): F =>
       dark ? exp(abs(d).mul(-k2)).mul(smoothstep(REACH, REACH * 0.55, r)) : float(0);
@@ -296,25 +314,47 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const filled = smoothstep(k.y.add(0.004), k.y.sub(0.004), turn).mul(k.y.step(float(0.001)));
     const rim = r.sub(0.86);
     const track = stroke(rim, 0.045).mul(ringed);
-    const arc = stroke(rim, 0.13).add(halo(rim, 7).mul(0.5)).mul(filled).mul(ringed);
+    const arc = stroke(rim, 0.13, 2.6).add(halo(rim, 7).mul(0.5)).mul(filled).mul(ringed);
     const hexagon = abs(q.x).mul(0.866).add(abs(q.y).mul(0.5)).max(abs(q.y)).sub(0.56);
     const hex6 = stroke(hexagon, 0.045)
-      .add(disc(hexagon).mul(dark ? 0.28 : 0.35))
+      .add(stroke(hexagon.add(0.13), 0.02, 0.6).mul(0.5))
+      .add(disc(hexagon).mul(0.035))
       .mul(epic);
     const plate = disc(r.sub(0.66))
-      .mul(dark ? 0.35 : 0.55)
+      .mul(0.03)
       .add(stroke(r.sub(0.66), 0.03))
       .mul(area.add(root));
-    const fins = smoothstep(0.35, 0.15, abs(turn.mul(24).fract().sub(0.5)).sub(0.1))
-      .mul(stroke(r.sub(1.06), 0.05))
-      .mul(area.add(root));
-    const hub = disc(r.sub(mix(float(0.27), float(0.2), epic))).mul(parent);
-    const grain1 = one.mul(1.1).max(0.62);
+    // Degrees round an area, as on any instrument: every fifth one longer, and none filled in.
+    const at = turn.mul(TICKS).add(0.5);
+    const off = at
+      .fract()
+      .sub(0.5)
+      .abs()
+      .mul(whole / TICKS)
+      .mul(r);
+    const fifth = at.floor().div(5).fract().lessThan(0.1).select(float(1), float(0));
+    const tickW = hair.mul(0.7).min(0.022);
+    const far = smoothstep(0.02, 0.05, one);
+    const ticks = mix(smoothstep(tickW.add(aa), tickW.sub(aa), off), float(0.35), far)
+      .mul(smoothstep(0.99, 1.01, r))
+      .mul(smoothstep(aa, aa.negate(), r.sub(fifth.mul(far.oneMinus()).mul(0.07).add(1.08))));
+    const fins = ticks.add(stroke(r.sub(1), 0.03, 0.8).mul(0.7)).mul(area.add(root));
+    // A small light in the middle, which falls off and is never a plate.
+    const hubR = mix(float(0.24), float(0.18), epic).min(hair.mul(4));
+    const hub = disc(r.sub(hubR))
+      .add(exp(r.div(hubR).pow(2).mul(-0.28)).mul(dark ? 0.5 : 0.25))
+      .mul(parent);
+    const grain1 = hair.mul(3.2).min(0.62).max(one.mul(1.1));
     const pearl = smoothstep(grain1.add(aa), grain1.sub(aa), r)
-      .add(halo(r.sub(0.5), 3.2).mul(0.5))
+      .add(halo(r.sub(0.3), 3.2).mul(0.45))
+      .add(
+        stroke(r.sub(0.96), 0.02, 0.7)
+          .mul(smoothstep(0.16, 0.08, one))
+          .mul(0.55),
+      )
       .mul(isBead);
     const bloom = dark
-      ? exp(r.mul(r).mul(-2.6)).mul(0.24).mul(on.x.mul(2.5).add(on.y).add(1))
+      ? exp(r.mul(r).mul(-2.6)).mul(0.1).mul(on.x.mul(2.5).add(on.y).add(1))
       : float(0);
 
     const power = hue.w
@@ -387,21 +427,16 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     const { nodes, links } = f;
     fitCage(f);
     const tints = nodes.map((n) => tint(n.colour));
-    const sizes = nodes.map((n) => SIZE[rankOf(n)] * (n.size / (n.node.size || 1)));
+    const sizes = nodes.map((n) => SIZE[rankOf(n)] * sizeNow(n));
+    // With the ring of an area's ticks, the gold one, and room to grow when it is pointed at.
+    const most = nodes.map((n) => mostOf(n, KIND[rankOf(n)] === 0 ? 1.1 : 1.3 * (1 + SWELL)));
     spokes.count(nodes.length + links.length);
     const count = eachLine(f, (k, a, b, link) => {
-      // From rim to rim of the two dials.
-      const long = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1;
-      const s = Math.min(0.4, (SIZE[rankOf(a)] * (a.size / (a.node.size || 1))) / long);
-      const e = Math.max(0.6, 1 - (SIZE[rankOf(b)] * (b.size / (b.node.size || 1))) / long);
-      const on = (t: number): [number, number, number] => [
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t,
-        a.z + (b.z - a.z) * t,
-      ];
-      spokes.set("lineFrom", k, ...on(s));
-      spokes.set("lineTo", k, ...on(e));
-      const c = link?.colour ?? tints[nodes.indexOf(b, k)] ?? b.colour;
+      const [i, j] = [nodes.indexOf(a), nodes.indexOf(b)];
+      spokes.set("lineFrom", k, a.x, a.y, a.z, sizes[i] ?? 0);
+      spokes.set("lineTo", k, b.x, b.y, b.z, sizes[j] ?? 0);
+      spokes.set("most", k, most[i] ?? 0, most[j] ?? 0);
+      const c = link?.colour ?? tints[j] ?? b.colour;
       const gain = link ? 1.2 : b.node.depth === 1 ? 1.5 : rankOf(b) === "leaf" ? 0.6 : 0.95;
       spokes.set("hue", k, c.r, c.g, c.b, gain);
       const lit = link ? Math.min(1, link.lit / 2) : Math.max(b.path, a.hover, b.hover);
@@ -417,7 +452,7 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
       if (i === 0 || long < 1e-3) dials.set("outward", i, 0, 0, 1);
       else dials.set("outward", i, n.x / long, n.y / long, n.z / long);
       dials.set("hue", i, c.r, c.g, c.b, 0.8 + n.glow);
-      dials.set("kind", i, KIND[rankOf(n)], n.progress ?? -1);
+      dials.set("kind", i, KIND[rankOf(n)], n.progress ?? -1, most[i] ?? 0.1);
       dials.set("lit", i, n.hover, n.selected, n.path, n.dim);
     });
     dials.changed();

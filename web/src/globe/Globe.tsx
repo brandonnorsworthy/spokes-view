@@ -27,6 +27,7 @@ import type { LabelText } from "./labels";
 import { layoutGlobe } from "./layout3d";
 import type { Level, Quality } from "./quality";
 import { modeFor, themeEntry } from "./themes";
+import { Requests, type Followed } from "./requests";
 import type { GlobeColours, GlobeLink, NodeLook } from "./world";
 
 export interface GlobeProps extends Pick<
@@ -49,6 +50,8 @@ export interface GlobeProps extends Pick<
   childrenOf: (id: number) => readonly number[];
   focusRequest: { id: number; seq: number } | null;
   linksRequest: { id: number; seq: number } | null;
+  /** The last requests the 2D map followed before the globe took over. */
+  followed: Followed;
   dimOutside: number | null;
   compact: boolean;
   highlight: readonly Glow[];
@@ -328,32 +331,26 @@ export default function Globe(props: GlobeProps): ReactElement {
 
   // ---- requests to move, each followed once its node is on the globe ----
   const { fitKey, focusRequest, linksRequest } = props;
-  const done = useRef({
-    fit: fitKey,
-    focus: focusRequest?.seq ?? 0,
-    links: linksRequest?.seq ?? 0,
-  });
+  const [requests] = useState(() => new Requests(props.followed));
+  // A new globe opens on the whole of it, so only a later fit has something to do.
+  const fitted = useRef(fitKey);
   useEffect(() => {
-    if (done.current.fit === fitKey || layout.nodes.length === 0) return;
-    done.current.fit = fitKey;
+    if (fitted.current === fitKey || layout.nodes.length === 0) return;
+    fitted.current = fitKey;
     engine.current?.fit();
   }, [fitKey, layout]);
   useEffect(() => {
-    if (!focusRequest || done.current.focus === focusRequest.seq) return;
-    if (!layout.byId.has(focusRequest.id)) return;
-    done.current.focus = focusRequest.seq;
+    if (!requests.due("focus", focusRequest, (id) => layout.byId.has(id))) return;
     const sheet = compact && selected === focusRequest.id;
     engine.current?.flyTo(focusRequest.id, sheet ? (1 - PHONE_ROOM) / 2 : 0);
-  }, [focusRequest, layout, compact, selected]);
+  }, [requests, focusRequest, layout, compact, selected]);
   useEffect(() => {
-    if (!linksRequest || done.current.links === linksRequest.seq) return;
-    if (!layout.byId.has(linksRequest.id)) return;
-    done.current.links = linksRequest.seq;
+    if (!requests.due("links", linksRequest, (id) => layout.byId.has(id))) return;
     const far = (store.nodes.get(linksRequest.id)?.links ?? []).flatMap(
       (l) => anchorOf(l, layout)?.id ?? [],
     );
     engine.current?.frameNodes([linksRequest.id, ...far], compact ? PHONE_ROOM : 1);
-  }, [linksRequest, layout, store, compact]);
+  }, [requests, linksRequest, layout, store, compact]);
 
   return (
     <div
