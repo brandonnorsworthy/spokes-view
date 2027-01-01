@@ -163,7 +163,7 @@ export class Stage implements ThemeStage {
       sun.shadow.radius = 3;
       this.csm = new CSMShadowNode(sun, {
         cascades: spec.shadows.cascades,
-        maxFar: 45,
+        maxFar: 75,
         lightMargin: 40,
         mode: "practical",
       });

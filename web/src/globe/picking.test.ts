@@ -52,5 +52,8 @@ describe("placeLabels", () => {
     const far = { ...wish(1, 10, 1), far: true, spots: [{ x: 10, y: 70 }] };
     expect(placeLabels([far], 9, core)).toMatchObject([{ x: 10, y: 70 }]);
     expect(placeLabels([{ ...far, spots: [] }], 9, core)).toEqual([]);
+    // One in front of it prefers a clear place too, but may lie on it.
+    expect(placeLabels([{ ...far, far: false }], 9, core)).toMatchObject([{ x: 10, y: 70 }]);
+    expect(placeLabels([{ ...far, far: false, spots: [] }], 9, core)).toHaveLength(1);
   });
 });

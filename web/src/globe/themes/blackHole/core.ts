@@ -117,7 +117,9 @@ export function makeCore(inputs: CoreInputs, colour: string): Mesh {
     const lit = mix(tint, vec3(1), 0.72).mul(star).add(tint.mul(corona)).add(glow.mul(26));
 
     // The inner glass: a film that catches light at its rim.
-    const hits = smoothstep(0, 0.02, half);
+    // Both edges are softened over a pixel and a half: nothing else smooths them.
+    const inner = sqrt(miss2);
+    const hits = smoothstep(0, fwidth(inner).mul(1.6).max(0.001), float(INNER).sub(inner));
     const innerFacing = half.div(INNER).clamp(0, 1);
     const innerRim = innerFacing.oneMinus().pow(3.5).mul(hits);
     const innerLight = film(innerFacing, 2.1).mul(tint.add(0.35)).mul(innerRim).mul(0.5);
@@ -172,7 +174,10 @@ export function makeCore(inputs: CoreInputs, colour: string): Mesh {
 
     const solidZ = perspectiveDepthToViewZ(inputs.depth.sample(screenUV).r, cameraNear, cameraFar);
     const clear = positionView.z.sub(solidZ).mul(6).add(0.5).clamp(0, 1);
-    const solidity = smoothstep(0, fwidth(facing).mul(2.5).clamp(0.2, 0.5), facing).mul(clear);
+    // How far from the middle this line of sight passes: 1 at the very edge.
+    const past = cameraPosition.cross(ray).length().div(shell);
+    const edge = smoothstep(0, fwidth(past).mul(1.8).max(0.001), past.oneMinus());
+    const solidity = edge.mul(clear);
     return vec4(colourNode.mul(solidity), solidity);
   });
 

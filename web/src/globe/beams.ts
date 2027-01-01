@@ -42,7 +42,7 @@ import type { AirInputs, LineStyle } from "./theme";
 /** Half the width of the strip a thread is drawn on, in pixels: room for its soft edge. */
 const STRIP_PX = 2;
 /** Threads this near the camera have faded out, and are whole again at the second distance. */
-const TOO_CLOSE = [0.4, 2.2] as const;
+const TOO_CLOSE = [0.7, 3.6] as const;
 /** Pieces a ring is drawn in. */
 const ROUND = 72;
 

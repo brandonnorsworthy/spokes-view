@@ -227,6 +227,9 @@
   color: var(--muted);
   cursor: default;
 }
+.side-switch.under {
+  padding-left: var(--sp-5);
+}
 .side-switch-why {
   display: block;
   font-size: var(--fs-xs);

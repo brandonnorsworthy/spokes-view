@@ -1,6 +1,7 @@
 import { themeEntry, THEMES } from "./globe/themes";
 import type { Shown } from "./types";
 import {
+  MOTION_PARAM,
   nextFrom,
   NEXT_PARAM,
   replaceQuery,
@@ -8,6 +9,7 @@ import {
   THEME_PARAM,
   THREE_D_PARAM,
   threeDFrom,
+  withMotion,
   withNext,
   withShown,
   withTheme,
@@ -24,6 +26,7 @@ const KEY = "spokes-view.prefs";
 /** Kept apart from `KEY`: only the tree page has a 3D globe, and every page saves the others. */
 const THREE_D_KEY = "spokes-view.3d";
 const THEME_KEY = "spokes-view.3d-theme";
+const MOTION_KEY = "spokes-view.3d-motion";
 
 /**
  * Saved view preferences; any storage or parse failure yields the defaults. The older single
@@ -126,4 +129,27 @@ export function persistTheme(theme: string, on: boolean): void {
     // Storage may be disabled; the URL still carries the choice.
   }
   replaceQuery((p) => withTheme(p, on && theme !== THEMES[0].id ? theme : null));
+}
+
+/** The chosen motion of the globe: the URL's, else the saved one; null follows the system. */
+export function initialMotion(search: string = window.location.search): boolean | null {
+  const read = (v: string | null): boolean | null =>
+    v === "on" ? true : v === "off" ? false : null;
+  const named = read(new URLSearchParams(search).get(MOTION_PARAM));
+  if (named !== null) return named;
+  try {
+    return read(localStorage.getItem(MOTION_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the globe's motion once it was chosen; the URL names it while 3D is on. */
+export function persistMotion(motion: boolean | null, on: boolean): void {
+  try {
+    if (motion !== null) localStorage.setItem(MOTION_KEY, motion ? "on" : "off");
+  } catch {
+    // Storage may be disabled; the URL still carries the choice.
+  }
+  replaceQuery((p) => withMotion(p, on ? motion : null));
 }

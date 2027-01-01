@@ -269,14 +269,11 @@
   background: var(--bg);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .globe-stage canvas {
-    transition: none;
-  }
-  .globe-label {
-    animation: none;
-  }
-  .globe-ring.found {
-    animation: none;
-  }
+/* "3D motion", which starts from the system's setting. */
+.globe[data-motion="off"] .globe-stage canvas {
+  transition: none;
+}
+.globe[data-motion="off"] .globe-label,
+.globe[data-motion="off"] .globe-ring.found {
+  animation: none;
 }

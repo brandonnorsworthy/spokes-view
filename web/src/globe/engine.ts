@@ -23,6 +23,7 @@ import { LabelLayer, labelSize, type LabelText, type Ring } from "./labels";
 import { CORE_SIZE, type Layout3d, type Vec3 } from "./layout3d";
 import { pick, placeLabels, type Drawn, type LabelWish } from "./picking";
 import { buildPipeline, type GlobePipeline } from "./pipeline";
+import { Rest } from "./rest";
 import { AutoQuality, FrameTimes, LEVELS, type Level, type Quality } from "./quality";
 import type { GlobeTheme } from "./theme";
 import type { Mode } from "./themes";
@@ -64,6 +65,7 @@ export interface EngineOptions {
   onFail: (reason: string) => void;
   onReady: () => void;
   quality: Quality;
+  motion: boolean;
   /** A phone: Auto starts low there. */
   compact: boolean;
   /** The level in use, when it changes. */
@@ -117,7 +119,8 @@ export class Engine {
   private readonly canvas = document.createElement("canvas");
   private readonly labels: LabelLayer;
   private readonly sizes: ResizeObserver;
-  private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  /** Things glide to their places; otherwise they are there at once. */
+  private motion: boolean;
   private renderer: WebGPURenderer | null = null;
   private world: World | null = null;
   private pipeline: GlobePipeline | null = null;
@@ -150,7 +153,7 @@ export class Engine {
   private frame = 0;
   private last = 0;
   private frames = 0;
-  private settle = 0;
+  private readonly rest = new Rest();
   private sinceChosen = CHOOSE_EVERY;
 
   private quality: Quality;
@@ -173,6 +176,7 @@ export class Engine {
 
   constructor(private readonly options: EngineOptions) {
     this.quality = options.quality;
+    this.motion = options.motion;
     this.auto = new AutoQuality(options.compact ? "low" : "high");
     if (new URLSearchParams(window.location.search).get("stats") === "1") {
       this.statsBox = document.createElement("div");
@@ -269,6 +273,11 @@ export class Engine {
     this.draw();
   }
 
+  setMotion(motion: boolean): void {
+    this.motion = motion;
+    this.draw();
+  }
+
   /** Auto on a software renderer, which only tests use, is the least there is. */
   private get plain(): boolean {
     return this.software && this.quality === "auto";
@@ -284,7 +293,7 @@ export class Engine {
     this.cardMs = null;
     this.rolling = false;
     this.sizeChanged = true;
-    this.settle = this.pipeline?.settleFrames ?? 0;
+    this.rest.again(this.pipeline?.settleFrames ?? 0);
   }
 
   /** Makes the scene and its effects anew for a level or theme; the camera and everything shown stay. */
@@ -300,7 +309,7 @@ export class Engine {
     const spec = { ...LEVELS[level], clustered };
     const world = new World(renderer, theme, mode, spec, colours);
     this.world = world;
-    const own = { level, calm: () => this.calm.matches, wake: this.draw };
+    const own = { level, calm: () => !this.motion, wake: this.draw };
     this.pipeline =
       buildPainting(renderer, world, colours, this.scale, own) ??
       buildPipeline(renderer, world, spec, this.scale, this.plain);
@@ -452,7 +461,7 @@ export class Engine {
   flyTo(id: number, lift: number): void {
     // A big branch is seen from further back, with what hangs off it.
     const weight = this.tree?.layout.byId.get(id)?.weight ?? 1;
-    const reach = (this.size.width < this.size.height ? 9 : 6) + Math.log2(weight);
+    const reach = (this.size.width < this.size.height ? 15 : 10) + 1.66 * Math.log2(weight);
     this.fly(() => this.viewOf(id, reach, lift));
   }
 
@@ -510,7 +519,7 @@ export class Engine {
 
   /** Lets go: a flick keeps turning for a moment. */
   release(): void {
-    if (performance.now() - this.spin.at > 60 || this.calm.matches)
+    if (performance.now() - this.spin.at > 60 || !this.motion)
       this.spin = { yaw: 0, pitch: 0, at: 0 };
     const limit = (v: number): number => Math.max(-4, Math.min(4, v * 0.6));
     this.spin = { yaw: limit(this.spin.yaw), pitch: limit(this.spin.pitch), at: 0 };
@@ -521,7 +530,7 @@ export class Engine {
     if (this.flight) {
       const f = this.flight;
       f.start ??= now;
-      const t = this.calm.matches ? 1 : Math.min(1, (now - f.start) / f.ms);
+      const t = !this.motion ? 1 : Math.min(1, (now - f.start) / f.ms);
       this.view = between(f.from, f.to(), easeInOut(t));
       if (t >= 1) this.flight = null;
       return true;
@@ -594,8 +603,11 @@ export class Engine {
     this.last = now;
     const turning = this.moveCamera(now, dt);
     this.hover(world);
-    const moving = world.step(this.calm.matches ? Infinity : dt) || turning;
-    if (!this.calm.matches && moving) world.pass(dt);
+    const stepped = world.step(this.motion ? dt : Infinity);
+    // The view is a new object whenever it changed, however it did.
+    const seen = [this.view, this.size];
+    const moving = this.rest.frame(stepped || turning, seen, pipeline.settleFrames);
+    if (this.motion && moving) world.pass(dt);
 
     if (this.rolling && this.judge(gap)) {
       this.drawFrame(now);
@@ -616,9 +628,8 @@ export class Engine {
 
     this.frames += 1;
     if (this.frames === STABLE_FRAMES) markStarting(false);
-    this.settle = moving ? pipeline.settleFrames : this.settle - 1;
     const going = pipeline.busy?.() ?? false;
-    const again = going || moving || this.settle > 0 || this.frames < STABLE_FRAMES;
+    const again = going || this.rest.wanted || this.frames < STABLE_FRAMES;
     this.rolling = again;
     if (again) this.draw();
     if (this.statsBox && (!again || this.frames % 15 === 0)) this.showStats(this.statsBox);
@@ -737,7 +748,7 @@ export class Engine {
     const core = nodes.find((n) => layout.byId.get(n.id)?.depth === 0);
     const closest = height * NAME_FROM;
     // From outside the regions are enough; going in brings out the rest.
-    const near = Math.min(1, Math.max(0, 1.6 - middle / (1.7 * layout.radius)));
+    const near = Math.min(1, Math.max(0, 1.6 - middle / (2.8 * layout.radius)));
     // The regions' names are the map's headings, so there is room for them in any case.
     const regions = layout.nodes.filter((n) => n.depth === 1).length;
     const most = Math.max(
@@ -766,7 +777,7 @@ export class Engine {
           node.depth === 1
             ? (far ? 1000 : 2) - node.weight / 1e6
             : node.depth === 0
-              ? 2.5
+              ? 1.5
               : 3 + 100 / (n.r * held);
       }
       const text = this.tags.get(n.id) ?? this.textOf(n.id);
