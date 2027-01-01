@@ -1,60 +1,206 @@
-// From the scenes to the picture. Plain for now: solid things, then lines over them, a little
-// bloom and tone mapping. The full look replaces `plainPipeline` with another GlobePipeline.
+// From the scenes to the picture: the solid things with their shadows, occlusion, bounce light and
+// reflections, smoothed over time; then glass, lines and stars over them; then bloom, tone mapping
+// and enlarging. The level decides which of these are in it.
 import {
   ACESFilmicToneMapping,
+  PCFShadowMap,
   RenderPipeline,
   SRGBColorSpace,
-  type PerspectiveCamera,
-  type Scene,
+  UnsignedByteType,
+  type Node,
   type TextureNode,
   type WebGPURenderer,
 } from "three/webgpu";
-import { pass, renderOutput, rtt, vec4 } from "three/tsl";
+import {
+  diffuseColor,
+  float,
+  interleavedGradientNoise,
+  metalness,
+  mix,
+  mrt,
+  normalView,
+  output,
+  pass,
+  renderOutput,
+  roughness,
+  rtt,
+  sample,
+  screenCoordinate,
+  vec3,
+  vec4,
+  velocity,
+} from "three/tsl";
+import { ClusteredLighting } from "three/addons/lighting/ClusteredLighting.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
-
-export interface PipelineInputs {
-  renderer: WebGPURenderer;
-  scene: Scene;
-  /** Unlit and transparent things, drawn after everything temporal. */
-  lineScene: Scene;
-  camera: PerspectiveCamera;
-  /** Called once with the solid pass's depth, before the lines are first drawn. */
-  onDepth: (depth: TextureNode) => void;
-  /** For software rendering in tests: no smoothing, no bloom. */
-  lowest: boolean;
-}
+import { fsr1 } from "three/addons/tsl/display/FSR1Node.js";
+import { ao } from "three/addons/tsl/display/GTAONode.js";
+import { ssgi } from "three/addons/tsl/display/SSGINode.js";
+import { ssr } from "three/addons/tsl/display/SSRNode.js";
+import { traa } from "three/addons/tsl/display/TRAANode.js";
+import type { LevelSpec } from "./quality";
+import type { World } from "./world";
 
 export interface GlobePipeline {
   render: () => void;
   dispose: () => void;
+  /** Draws the scene at this part of the full resolution from now on. */
+  setScale: (scale: number) => void;
   /** Frames to keep drawing after everything has stopped, for effects that build up over time. */
   settleFrames: number;
 }
 
-export function plainPipeline(inputs: PipelineInputs): GlobePipeline {
-  const { renderer, scene, lineScene, camera, onDepth, lowest } = inputs;
-  const solid = pass(scene, camera, { samples: lowest ? 0 : 4 });
-  const lines = pass(lineScene, camera, { depthBuffer: false, samples: 0 });
-  onDepth(solid.getTextureNode("depth"));
-  const colour = solid.getTextureNode("output").rgb.add(lines.getTextureNode().rgb);
-  const cleanup: { dispose: () => void }[] = [solid, lines];
+/** TRAANode sizes its jitter by the output, which is too small when the scene is scaled down. */
+interface Jittered {
+  setViewOffset: (width: number, height: number) => void;
+}
 
-  let lit = colour;
-  if (!lowest) {
-    const source = rtt(vec4(colour, 1));
-    const halo = bloom(source, 0.35, 0.5, 0.85);
-    cleanup.push(source, halo);
-    lit = vec4(source).rgb.add(vec4(halo).rgb);
+const SETTLE = 24;
+
+/** `plain` is for software rendering in tests: no smoothing, no bloom. */
+export function buildPipeline(
+  renderer: WebGPURenderer,
+  world: World,
+  spec: LevelSpec,
+  first: number,
+  plain: boolean,
+): GlobePipeline {
+  const { scene, lineScene, camera, steadyCamera } = world;
+  const { temporal } = spec;
+  // Without temporal smoothing nothing enlarges the picture: the canvas itself gets smaller.
+  let scale = temporal ? first : 1;
+  const resize: ((scale: number) => void)[] = [];
+  const cleanup: { dispose: () => void }[] = [];
+  const keep = <T extends { dispose: () => void }>(thing: T): T => {
+    cleanup.push(thing);
+    return thing;
+  };
+  /** An effect that works at `part` of the scene's resolution. */
+  const sized = <T extends { dispose: () => void; resolutionScale: number }>(
+    effect: T,
+    part: number,
+  ): T => {
+    resize.push((s) => (effect.resolutionScale = s * part));
+    return keep(effect);
+  };
+  const buffer = (colour: Node) => {
+    const target = keep(rtt(colour, null, null, { resolutionScale: scale }));
+    resize.push((s) => target.setResolutionScale(s));
+    return target;
+  };
+
+  renderer.shadowMap.enabled = spec.shadows !== null;
+  renderer.shadowMap.type = PCFShadowMap;
+
+  // Solid things: colour plus the surface data the effects read. Roughness and metalness ride in
+  // alpha, which keeps it at WebGPU's limit of 32 bytes per pixel.
+  const painted = spec.bounce !== null || spec.reflections !== null;
+  const surfaces = spec.ao || painted;
+  const solid = keep(pass(scene, camera, { samples: temporal || plain ? 0 : 4 }));
+  resize.push((s) => solid.setResolutionScale(s));
+  const targets: Record<string, Node> = { output };
+  if (surfaces) targets.surface = vec4(normalView, roughness);
+  if (painted) targets.albedo = vec4(diffuseColor.rgb, metalness);
+  if (temporal) targets.velocity = velocity;
+  if (Object.keys(targets).length > 1) solid.setMRT(mrt(targets));
+  if (painted) solid.getTexture("albedo").type = UnsignedByteType;
+  if (spec.clustered > 0) solid.lighting = keep(new ClusteredLighting(128, 32, 24, 32));
+
+  const sceneColour = solid.getTextureNode("output");
+  const depth = solid.getTextureNode("depth");
+  world.onSolid(sceneColour, depth);
+  let colour: Node<"vec3"> = sceneColour.rgb;
+
+  if (surfaces) {
+    const surface = solid.getTextureNode("surface");
+    // Effects leave fill values or blur spill where there is no surface; keep the sky clean.
+    const there = depth.r.lessThan(1).select(float(1), float(0));
+    const normal = sample<"vec3">((uv) => surface.sample(uv).rgb);
+
+    if (spec.ao) {
+      const shade = sized(ao(depth, normal, camera), 0.5);
+      shade.radius.value = 0.7;
+      shade.useTemporalFiltering = temporal;
+      colour = colour.mul(mix(float(1), shade.getTextureNode().r, there));
+    }
+    if (painted) {
+      const paint = solid.getTextureNode("albedo");
+      if (spec.bounce) {
+        const bounce = sized(ssgi(sceneColour, depth, normal, camera), spec.bounce.resolution);
+        bounce.sliceCount.value = spec.bounce.slices;
+        bounce.stepCount.value = spec.bounce.steps;
+        bounce.radius.value = 6;
+        bounce.giIntensity.value = 8;
+        bounce.useTemporalFiltering = temporal;
+        const shade = mix(float(1), bounce.getAONode().r, there);
+        colour = colour.mul(vec3(shade)).add(paint.rgb.mul(bounce.getGINode().rgb).mul(there));
+      }
+      if (spec.reflections !== null) {
+        const mirror = sized(
+          ssr(sceneColour, depth, normal, {
+            roughnessNode: surface.a,
+            metalnessNode: paint.a,
+            reflectNonMetals: true,
+            camera,
+          }),
+          spec.reflections,
+        );
+        mirror.maxDistance.value = 6;
+        mirror.thickness.value = 0.5;
+        // The room stays as the fallback; hits add on top, tinted like any reflection.
+        const f0 = mix(vec3(0.04), paint.rgb, paint.a);
+        const grazing = surface.z.clamp(0, 1).oneMinus().pow(5);
+        const fresnel = f0.add(f0.oneMinus().mul(grazing));
+        colour = colour.add(mirror.getTextureNode().rgb.mul(fresnel).mul(there));
+      }
+    }
   }
-  const final = vec4(renderOutput(vec4(lit, 1), ACESFilmicToneMapping, SRGBColorSpace));
-  const pipeline = new RenderPipeline(renderer, final);
+
+  if (temporal) {
+    const beauty = buffer(vec4(colour, 1));
+    const resolved = keep(traa(beauty, depth, solid.getTextureNode("velocity"), camera));
+    const jitter = resolved as unknown as Jittered;
+    const original = jitter.setViewOffset.bind(resolved);
+    jitter.setViewOffset = (w, h) => original(Math.floor(w * scale), Math.floor(h * scale));
+    colour = vec4(resolved).rgb;
+  }
+
+  // Glass, lines and stars come after it, so they never smear or disturb what it reads.
+  const air = keep(pass(lineScene, steadyCamera, { depthBuffer: false, samples: 0 }));
+  resize.push((s) => air.setResolutionScale(s));
+  const over = air.getTextureNode();
+  colour = colour.mul(over.a.clamp(0, 1).oneMinus()).add(over.rgb);
+
+  if (!plain) {
+    const source = buffer(vec4(colour, 1));
+    const halo = keep(bloom(source as unknown as TextureNode, 0.3, 0.85, 1));
+    colour = vec4(source).rgb.add(vec4(halo).rgb);
+  }
+  let final: Node<"vec4"> = vec4(
+    renderOutput(vec4(colour, 1), ACESFilmicToneMapping, SRGBColorSpace),
+  );
+  if (temporal && spec.scale < 1) {
+    // FSR1 wants finished colours at the low resolution.
+    const small = buffer(final);
+    final = vec4(keep(fsr1(small as unknown as Node<"vec4">, 0.25)));
+  }
+  // Less than one step of noise hides the steps in the dark gradients.
+  const grain = interleavedGradientNoise(screenCoordinate.xy)
+    .sub(0.5)
+    .mul(1.6 / 255);
+  const pipeline = keep(new RenderPipeline(renderer, vec4(final.rgb.add(grain), 1)));
   pipeline.outputColorTransform = false;
-  cleanup.push(pipeline);
+
+  const setScale = (next: number): void => {
+    scale = temporal ? next : 1;
+    for (const set of resize) set(scale);
+  };
+  setScale(first);
   return {
     render: () => pipeline.render(),
     dispose: () => {
       for (const thing of cleanup.reverse()) thing.dispose();
     },
-    settleFrames: 1,
+    setScale,
+    settleFrames: temporal ? SETTLE : 1,
   };
 }

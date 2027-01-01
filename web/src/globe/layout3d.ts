@@ -33,8 +33,8 @@ export interface Layout3d {
 export const CORE_SIZE = 1.1;
 /** Clear space between two nodes. */
 export const GAP = 0.15;
-const INNER = 3.4;
-const OUTER = 11;
+const INNER = 2;
+const OUTER = 11.5;
 const DEPTH_STEP = 0.8;
 /** Above this many nodes the globe grows, so the spacing holds. */
 const ROOMY = 1200;

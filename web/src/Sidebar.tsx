@@ -1,6 +1,7 @@
 import { memo, type ReactElement, type ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
+import { QUALITIES, type Level, type Quality } from "./globe/quality";
 import { NudgeLine } from "./Nudge";
 import { VersionLine } from "./Versions";
 import type { Shown } from "./types";
@@ -203,6 +204,10 @@ export interface ThreeDSwitch {
   /** Why this browser cannot show it, or null. */
   problem: string | null;
   onToggle: () => void;
+  quality: Quality;
+  onQuality: (quality: Quality) => void;
+  /** The level Auto is using, once it runs. */
+  level: Level | null;
 }
 
 export interface ShowSwitchesProps {
@@ -236,7 +241,31 @@ export function ShowSwitches({
           problem={threeD.problem}
         />
       )}
+      {threeD?.on && <QualityPicker threeD={threeD} />}
     </>
+  );
+}
+
+function QualityPicker({ threeD }: { threeD: ThreeDSwitch }): ReactElement {
+  const { quality, level, onQuality } = threeD;
+  const using = QUALITIES.find((q) => q.value === level)?.label.toLowerCase();
+  return (
+    <label className="side-quality">
+      <span>3D quality</span>
+      <select
+        value={quality}
+        onChange={(e) => {
+          const next = QUALITIES.find((q) => q.value === e.target.value);
+          if (next) onQuality(next.value);
+        }}
+      >
+        {QUALITIES.map((q) => (
+          <option key={q.value} value={q.value}>
+            {q.value === "auto" && quality === "auto" && using ? `Auto (${using})` : q.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

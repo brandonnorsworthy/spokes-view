@@ -231,6 +231,19 @@
   display: block;
   font-size: var(--fs-xs);
 }
+.side-quality {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3) 0 var(--sp-5);
+  font-size: var(--fs-sm);
+}
+.side-quality select {
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
 .side-foot {
   margin-top: auto;
   display: flex;
@@ -506,6 +519,7 @@
   overflow-y: auto;
 }
 .bottom-sheet .side-item,
+.bottom-sheet .side-quality,
 .bottom-sheet .side-switch {
   min-height: 44px;
 }

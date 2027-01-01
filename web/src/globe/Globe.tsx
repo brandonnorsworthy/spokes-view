@@ -22,6 +22,7 @@ import { listen } from "./gestures";
 import "./globe.css";
 import type { LabelText } from "./labels";
 import { layoutGlobe } from "./layout3d";
+import type { Level, Quality } from "./quality";
 import type { GlobeColours, GlobeLink, NodeLook } from "./world";
 
 export interface GlobeProps extends Pick<
@@ -49,10 +50,13 @@ export interface GlobeProps extends Pick<
   highlight: readonly Glow[];
   /** Something covers the globe: it stays as it is and stops drawing. */
   covered: boolean;
+  quality: Quality;
+  /** The level in use: what Auto has picked, or the chosen one. */
+  onLevel: (level: Level) => void;
   onFail: (reason: string) => void;
 }
 
-const MOST_LABELS = 36;
+const MOST_LABELS = 30;
 const MOST_LABELS_PHONE = 12;
 /** On a phone the details sheet covers all but this part of the globe. */
 const PHONE_ROOM = 0.38;
@@ -86,6 +90,13 @@ function glowOf(n: ViewNode, today: string): number {
   if (isAlert(n, today) || n.status === "in_progress") return 0.9;
   if (n.is_next || n.effective_priority === 1) return 0.55;
   return n.kind === "area" ? 0.4 : 0.14;
+}
+
+/** Areas have rings, epics are cut stones, other parents metal balls; a single to-do is a star. */
+function formOf(n: ViewNode): NodeLook["form"] {
+  if (n.kind === "area") return "area";
+  if (isEpic(n)) return "gem";
+  return n.child_count > 0 ? "sphere" : "star";
 }
 
 /** What a screen reader hears for a node: the same words as on the 2D map. */
@@ -154,6 +165,9 @@ export default function Globe(props: GlobeProps): ReactElement {
       colours: palette(el).scene,
       onFail: (reason) => latest.current.onFail(reason),
       onReady: () => el.classList.add("ready"),
+      quality: latest.current.quality,
+      compact: latest.current.compact,
+      onLevel: (level) => latest.current.onLevel(level),
     });
     engine.current = made;
     const unlisten = listen(el, {
@@ -161,7 +175,8 @@ export default function Globe(props: GlobeProps): ReactElement {
       onGrab: () => made.grab(),
       onTurn: (dx, dy) => made.turn(dx, dy),
       onRelease: () => made.release(),
-      onZoom: (factor) => made.zoom(factor, false),
+      onPan: (dx, dy) => made.pan(dx, dy),
+      onZoom: (factor, at) => made.zoom(factor, false, at),
       onPoint: (at) => made.setPointer(at),
       onClick: (id) => {
         latest.current.onSelect(id);
@@ -192,8 +207,8 @@ export default function Globe(props: GlobeProps): ReactElement {
     const look = (id: number): NodeLook => {
       const n = store.nodes.get(id);
       return n
-        ? { colour: colours.of(colourOf(n)), glow: glowOf(n, today) }
-        : { colour: colours.of("--accent"), glow: 0 };
+        ? { colour: colours.of(colourOf(n)), glow: glowOf(n, today), form: formOf(n) }
+        : { colour: colours.of("--accent"), glow: 0, form: "star" };
     };
     engine.current?.setTree({
       layout: globe ?? { nodes: [], byId: new Map(), radius: 0 },
@@ -242,7 +257,8 @@ export default function Globe(props: GlobeProps): ReactElement {
     engine.current?.setLabels(textOf, links.tags);
   }, [store, expanded, loading, colourOf, rootId, today, links]);
 
-  const { compact, dimOutside, covered, highlight } = props;
+  const { compact, dimOutside, covered, highlight, quality } = props;
+  useEffect(() => engine.current?.setQuality(quality), [quality]);
   useEffect(
     () => engine.current?.setMostLabels(compact ? MOST_LABELS_PHONE : MOST_LABELS),
     [compact],

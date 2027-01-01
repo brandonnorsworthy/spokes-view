@@ -25,7 +25,7 @@ export interface Ring {
 export function labelSize(l: LabelText): { width: number; height: number } {
   const area = l.cls.includes("area");
   const chars = l.text.length + l.marks.length * 2 + (l.hidden > 0 ? 5 : 0);
-  return { width: chars * (area ? 7.6 : 6.4) + (l.toggle ? 30 : 14), height: area ? 26 : 20 };
+  return { width: chars * (area ? 7 : 5.9) + (l.toggle ? 30 : 14), height: area ? 20 : 18 };
 }
 
 function span(cls: string, text: string): HTMLSpanElement {
