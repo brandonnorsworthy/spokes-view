@@ -100,9 +100,12 @@ export function projector(v: View, size: Size): (p: Vec3) => Spot {
   };
 }
 
-/** Distance at which a ball of `radius` round the core fills most of the picture. */
-export function fitDistance(radius: number, size: Size): number {
-  const narrow = Math.min(1, size.width / Math.max(1, size.height));
+/**
+ * Distance at which a ball of `radius` round the core fills most of the picture, or of the `tall`
+ * pixels of its height that nothing covers.
+ */
+export function fitDistance(radius: number, size: Size, tall = size.height): number {
+  const narrow = Math.min(tall, size.width) / Math.max(1, size.height);
   return Math.max(12.5, (radius * 1.04) / Math.sin(Math.atan(HALF * narrow)));
 }
 

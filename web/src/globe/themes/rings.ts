@@ -20,7 +20,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import type { PaintContext, Painter, PaintFrame } from "../theme";
+import type { NodeState, PaintContext, Painter, PaintFrame } from "../theme";
 import {
   attr,
   Bin,
@@ -53,6 +53,8 @@ const SIZE: Record<Rank, number> = {
   parent: 0.215,
   leaf: 0.072,
 };
+/** With the ring of an area's ticks, the gold one, and room to grow when it is pointed at. */
+const largest = (n: NodeState): number => mostOf(n, rankOf(n) === "leaf" ? 1.1 : 1.3 * (1 + SWELL));
 /** Marks round an area. */
 const TICKS = 60;
 /** How much larger a dial gets when it is pointed at. */
@@ -428,11 +430,10 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     fitCage(f);
     const tints = nodes.map((n) => tint(n.colour));
     const sizes = nodes.map((n) => SIZE[rankOf(n)] * sizeNow(n));
-    // With the ring of an area's ticks, the gold one, and room to grow when it is pointed at.
-    const most = nodes.map((n) => mostOf(n, KIND[rankOf(n)] === 0 ? 1.1 : 1.3 * (1 + SWELL)));
+    const most = nodes.map(largest);
     spokes.count(nodes.length + links.length);
     const count = eachLine(f, (k, a, b, link) => {
-      const [i, j] = [nodes.indexOf(a), nodes.indexOf(b)];
+      const [i, j] = link ? [link.from, link.to] : [b.parent, nodes.indexOf(b, k)];
       spokes.set("lineFrom", k, a.x, a.y, a.z, sizes[i] ?? 0);
       spokes.set("lineTo", k, b.x, b.y, b.z, sizes[j] ?? 0);
       spokes.set("most", k, most[i] ?? 0, most[j] ?? 0);
@@ -474,6 +475,10 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
 
 export const theme = painted({
   shell: 0.5,
+  outline: (n) => {
+    const k = rankOf(n) === "area" ? 1.16 : 1.04;
+    return [k * SIZE[rankOf(n)] * sizeNow(n), k * largest(n)];
+  },
   css: {
     dark: { "--space": "#0a0c14" },
     light: { "--space": "#eef0f5", "--label-bg": "rgb(250 250 252 / 0.8)" },

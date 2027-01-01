@@ -223,6 +223,12 @@ export interface GlobeTheme {
   css?: Partial<Record<Mode, Record<`--${string}`, string>>>;
   /** Radius of the core as drawn, next to its size in the layout. */
   shell: number;
+  /**
+   * Radius of everything the theme draws at a node, its progress ring included, and the largest part
+   * of the picture's height that may be. The thin marks round it (priority, a replay's changes)
+   * start there. Without it, a node is as large as its layout says and a ring half as large again.
+   */
+  outline?: (n: NodeState) => readonly [size: number, most: number];
   post: (mode: Mode) => PostSettings;
   nodes: (detail: number, mode: Mode) => NodeParts;
   lines: (mode: Mode) => LineStyle;

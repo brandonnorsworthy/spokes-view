@@ -16,7 +16,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import type { PaintContext, Painter, PaintFrame } from "../theme";
+import type { NodeState, PaintContext, Painter, PaintFrame } from "../theme";
 import {
   attr,
   Bin,
@@ -46,6 +46,12 @@ import { painted } from "./painting";
 const CORE: Record<Rank, number> = { root: 0.2, area: 0.5, epic: 0.33, parent: 0.3, leaf: 0.27 };
 const POWER: Record<Rank, number> = { root: 5.5, area: 4.6, epic: 2.6, parent: 1.25, leaf: 0.5 };
 const GLYPH: Record<Rank, number> = { root: 1, area: 1, epic: 2, parent: 0, leaf: 0 };
+
+/** With a ring or a hexagon round its light, which is then the largest thing drawn there. */
+const ringed = (n: NodeState): boolean => n.progress !== null || GLYPH[rankOf(n)] > 0;
+const largest = (n: NodeState): number => mostOf(n, ringed(n) ? 3.4 : 1.7);
+/** Radius of a node's light. */
+const lightOf = (n: NodeState): number => n.full * CORE[rankOf(n)] * (n.glow > 0.5 ? 1.35 : 1);
 
 function paint({ renderer, mode, colours }: PaintContext): Painter {
   const bin = new Bin();
@@ -234,12 +240,11 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
     f.nodes.forEach((n, i) => {
       const rank = rankOf(n);
       const c = tints[i] ?? n.colour;
-      dots.set("middle", i, n.x, n.y, n.z, n.full * CORE[rank] * (n.glow > 0.5 ? 1.35 : 1));
+      dots.set("middle", i, n.x, n.y, n.z, lightOf(n));
       dots.set("hue", i, c.r, c.g, c.b, POWER[rank] * (0.65 + n.glow * 2.3));
       // A circle round an area and a hexagon round an epic; what is done is green on a parent's.
       const glyph = n.progress === null ? GLYPH[rank] : 1;
-      // The ring is the largest thing drawn round it.
-      dots.set("glyph", i, glyph, n.progress ?? 0, mostOf(n, glyph > 0 ? 3.4 : 1.7));
+      dots.set("glyph", i, glyph, n.progress ?? 0, largest(n));
       dots.set("lit", i, n.hover, n.selected, n.path, n.dim);
     });
     dots.changed();
@@ -262,6 +267,10 @@ function paint({ renderer, mode, colours }: PaintContext): Painter {
 
 export const theme = painted({
   shell: 0.4,
+  outline: (n) => {
+    const k = ringed(n) ? 3.1 : 1.9;
+    return [k * lightOf(n), k * largest(n)];
+  },
   css: {
     dark: { "--space": "#0a0c14" },
     light: { "--space": "#f3f1ee", "--label-bg": "rgb(250 249 246 / 0.78)" },

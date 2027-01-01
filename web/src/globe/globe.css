@@ -18,6 +18,21 @@
   --alert: #f7768e;
   --focus: #ffd75e;
   --next: #73daca;
+  --p1: #f7768e;
+  --p2: #ff9e64;
+  --p3: #e0af68;
+  --p4: #8f97b3;
+  --t-bug: #f7768e;
+  --t-feature: #7aa2f7;
+  --t-chore: #8f97b3;
+  --t-idea: #e0af68;
+  --t-epic: #bb9af7;
+  --t-spike: #2ac3de;
+  --refinement-idea: #8f97b3;
+  --refinement-brainstormed: #7dcfff;
+  --refinement-understood: #73daca;
+  --refinement-planned: #bb9af7;
+  --refinement-ready: #ff7eb6;
   --area-1: #7dcfff;
   --area-2: #bb9af7;
   --area-3: #73daca;
@@ -59,6 +74,21 @@
   --alert: #c4213d;
   --focus: #8e6500;
   --next: #0a7a6a;
+  --p1: #c4213d;
+  --p2: #b14f10;
+  --p3: #9c5e09;
+  --p4: #646b86;
+  --t-bug: #c4213d;
+  --t-feature: #2f5fd0;
+  --t-chore: #646b86;
+  --t-idea: #9c5e09;
+  --t-epic: #7b4fd1;
+  --t-spike: #0b6e84;
+  --refinement-idea: #545b76;
+  --refinement-brainstormed: #0b5f91;
+  --refinement-understood: #086456;
+  --refinement-planned: #6a3fc0;
+  --refinement-ready: #a31f63;
   --area-1: #0b5f91;
   --area-2: #6a3fc0;
   --area-3: #086456;
@@ -87,6 +117,9 @@
   display: block;
   opacity: 0;
   transition: opacity 0.6s;
+}
+.globe-stage canvas[hidden] {
+  display: none;
 }
 .globe.ready canvas {
   opacity: 1;
@@ -175,6 +208,39 @@
 .globe-label.link.blocks {
   border-color: var(--alert);
 }
+.globe-label.deferred:not(:hover) {
+  opacity: 0.6;
+}
+.globe-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st, var(--muted));
+}
+.globe-icon {
+  display: inline-flex;
+  flex: none;
+  font-size: 12px;
+}
+.globe-icon .ti-bug {
+  color: var(--t-bug);
+}
+.globe-icon .ti-feature {
+  color: var(--t-feature);
+}
+.globe-icon .ti-chore {
+  color: var(--t-chore);
+}
+.globe-icon .ti-idea {
+  color: var(--t-idea);
+}
+.globe-icon .ti-epic {
+  color: var(--t-epic);
+}
+.globe-icon .ti-spike {
+  color: var(--t-spike);
+}
 .globe-hidden {
   opacity: 0.7;
   font-weight: 600;
@@ -259,7 +325,7 @@
   height: 1px;
 }
 
-/* Messages and the replay lie over the globe, which stays where it was. */
+/* Messages lie over the globe, which stays where it was. */
 .globe ~ .message {
   position: relative;
 }
@@ -267,6 +333,12 @@
   position: absolute;
   inset: 0;
   background: var(--bg);
+}
+/* Clear of the replay bar, which is at the top there. */
+@media (min-width: 761px) {
+  .globe-cover {
+    padding-top: 13rem;
+  }
 }
 
 /* "3D motion", which starts from the system's setting. */

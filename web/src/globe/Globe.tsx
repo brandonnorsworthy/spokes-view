@@ -1,6 +1,7 @@
 // The 3D globe: the same tree, selection and actions as the 2D map, on a sphere. Loaded only
 // when 3D is turned on; everything from three.js lives behind this file.
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,27 +9,57 @@ import {
   useState,
   type KeyboardEvent,
   type ReactElement,
+  type RefObject,
 } from "react";
-import { areaOf, slotAt } from "../areas";
+import { slotAt } from "../areas";
 import { docKindsOf } from "../DocIndicators";
-import { docIndicatorLabel } from "../docs";
-import { clip, isAlert, isClosed, isEpic, markers, spokeId, STATUS_LABEL } from "../format";
-import type { Glow, GraphProps } from "../Graph";
+import { DOC_KINDS, docIndicatorLabel } from "../docs";
+import {
+  clip,
+  isAlert,
+  isClosed,
+  isEpic,
+  markers,
+  NODE_TYPES,
+  REFINEMENT_LABEL,
+  refinementOf,
+  spokeId,
+  STATUS_LABEL,
+  TYPE_LABEL,
+  typeOf,
+} from "../format";
+import { GLOW_COLOURS, type Glow } from "../glow";
+import type { GraphProps } from "../Graph";
+import { Icon } from "../Icon";
 import { progressOf, treeProgress } from "../progress";
-import type { Layout } from "../layout";
+import type { Layout, NodePos } from "../layout";
 import { anchorOf, drawnLinks, selectedLinks } from "../linkGeometry";
-import { knownChildren, ROOT_ID, type Store } from "../treeStore";
-import type { ViewNode } from "../types";
+import type { Replay } from "../replay";
+import { knownChildren, missingChildren, ROOT_ID, type Store } from "../treeStore";
+import { TypeIcon } from "../TypeIcon";
+import type { Shown, ViewNode } from "../types";
 import { useMediaQuery } from "../useMediaQuery";
+import { detailOf, type Detail } from "./details";
 import { Engine, type Dress } from "./engine";
 import { listen } from "./gestures";
 import "./globe.css";
 import type { LabelText } from "./labels";
 import { layoutGlobe } from "./layout3d";
+import type { MarkColours } from "./marks";
 import type { Level, Quality } from "./quality";
 import { modeFor, themeEntry } from "./themes";
 import { Requests, type Followed } from "./requests";
+import { placesAt, steadyLayout } from "./steady";
 import type { GlobeColours, GlobeLink, NodeLook } from "./world";
+
+/** A replay playing on the globe; `store` and `highlight` are then its current step's. */
+export interface GlobeReplay {
+  of: Replay;
+  show: Shown;
+  /** Pixels that its bar covers. */
+  top: number;
+  bottom: number;
+}
 
 export interface GlobeProps extends Pick<
   GraphProps,
@@ -55,6 +86,7 @@ export interface GlobeProps extends Pick<
   dimOutside: number | null;
   compact: boolean;
   highlight: readonly Glow[];
+  replay: GlobeReplay | null;
   /** Something covers the globe: it stays as it is and stops drawing. */
   covered: boolean;
   quality: Quality;
@@ -73,13 +105,35 @@ const MOST_LABELS = 30;
 const MOST_LABELS_PHONE = 12;
 /** On a phone the details sheet covers all but this part of the globe. */
 const PHONE_ROOM = 0.38;
+const NO_FRAME = { top: 0, bottom: 0, follow: false };
+
+interface Palette {
+  of: (name: string) => string;
+  scene: GlobeColours;
+  marks: MarkColours;
+}
 
 /** Reads the globe's own palette from its element. */
-function palette(el: HTMLElement): { of: (name: string) => string; scene: GlobeColours } {
+function palette(el: HTMLElement): Palette {
   const style = getComputedStyle(el);
-  const of = (name: string): string => style.getPropertyValue(name).trim() || "#ffffff";
+  const known = new Map<string, string>();
+  const of = (name: string): string => {
+    let value = known.get(name);
+    if (value === undefined)
+      known.set(name, (value = style.getPropertyValue(name).trim() || "#ffffff"));
+    return value;
+  };
   return {
     of,
+    marks: {
+      glows: Object.fromEntries(Object.entries(GLOW_COLOURS).map(([k, name]) => [k, of(name)])),
+      priority: [1, 2, 3, 4].map((p) => of(`--p${String(p)}`)),
+      next: of("--next"),
+      alert: of("--alert"),
+      muted: of("--muted"),
+      busy: of("--accent"),
+      background: of("--space"),
+    },
     scene: {
       background: of("--space"),
       core: of("--accent"),
@@ -126,9 +180,12 @@ function ringOf(n: ViewNode, store: Store, rootId: number): number | null {
 
 /** What a screen reader hears for a node: the same words as on the 2D map. */
 function describe(n: ViewNode, closed: boolean, today: string): string {
+  const [type, refinement] = [typeOf(n), refinementOf(n)];
   return [
     isEpic(n) ? "epic" : n.kind,
+    type && type !== "epic" ? TYPE_LABEL[type] : "",
     STATUS_LABEL[n.status],
+    refinement ? `refinement ${REFINEMENT_LABEL[refinement].toLowerCase()}` : "",
     n.effective_priority ? `priority ${n.effective_priority}` : "",
     ...markers(n, today).map((m) => m.title),
     ...docKindsOf(n).map((k) => docIndicatorLabel(k).toLowerCase()),
@@ -138,12 +195,14 @@ function describe(n: ViewNode, closed: boolean, today: string): string {
     .join(", ");
 }
 
-/** Which region of the globe each node is in: its index among the root's children. */
-function regions(layout: Layout): Map<number, number> {
+/** A node that is on the globe right now; parents come first. */
+type Listed = Pick<NodePos, "id" | "parent" | "depth">;
+
+/** Which of the root's children each node is under. */
+function regions(...lists: (readonly Listed[])[]): Map<number, number> {
   const out = new Map<number, number>();
-  let next = 0;
-  for (const p of layout.nodes) {
-    if (p.depth === 1) out.set(p.id, next++);
+  for (const p of lists.flat()) {
+    if (p.depth === 1) out.set(p.id, p.id);
     else if (p.parent !== null) {
       const above = out.get(p.parent);
       if (above !== undefined) out.set(p.id, above);
@@ -152,28 +211,42 @@ function regions(layout: Layout): Map<number, number> {
   return out;
 }
 
+/**
+ * `all`: every node there will be, where that is known, and `tops`: the order of the root's
+ * children among those, so colours stay when one comes or goes.
+ */
 function useColourOf(
-  { store, rootId, areaSlotOf, layout }: GlobeProps,
+  areaSlotOf: GlobeProps["areaSlotOf"],
+  rootId: number,
+  listed: readonly Listed[],
+  all: readonly Listed[],
+  tops: ReadonlyMap<number, number> | null,
   today: string,
 ): (n: ViewNode) => string {
-  const byRegion = useMemo(() => regions(layout), [layout]);
   return useMemo(() => {
+    const region = regions(all, listed);
+    const order =
+      tops ?? new Map(listed.filter((p) => p.depth === 1).map((p, i) => [p.id, i] as const));
     const areaColour = (id: number): string => {
       if (id === rootId) return "--accent";
+      const top = region.get(id) ?? 0;
       // An isolated branch is all one area: its own branches take the colours instead.
-      const slot =
-        rootId === ROOT_ID ? areaSlotOf?.(areaOf(store, id) ?? 0) : slotAt(byRegion.get(id) ?? 0);
+      const slot = rootId === ROOT_ID ? areaSlotOf?.(top) : slotAt(order.get(top) ?? 0);
       return slot == null ? "--accent" : `--area-${String(slot)}`;
     };
     return (n) => colourName(n, areaColour(n.id), today);
-  }, [store, rootId, areaSlotOf, byRegion, today]);
+  }, [areaSlotOf, rootId, listed, all, tops, today]);
 }
 
+const NOBODY: readonly Listed[] = [];
+
 export default function Globe(props: GlobeProps): ReactElement {
-  const { store, layout, rootId, childrenOf, expanded, loading, selected } = props;
+  const { store, layout, childrenOf, expanded, loading, selected, replay } = props;
+  const rootId = replay?.of.history.root ?? props.rootId;
   const box = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const icons = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine | null>(null);
   const latest = useRef(props);
   useLayoutEffect(() => {
@@ -187,6 +260,10 @@ export default function Globe(props: GlobeProps): ReactElement {
     const made = new Engine({
       stage: stage.current,
       overlay: overlay.current,
+      iconOf: (name) =>
+        [...(icons.current?.children ?? [])]
+          .find((i) => i instanceof HTMLElement && i.dataset.icon === name)
+          ?.cloneNode(true) ?? null,
       onFail: (reason) => latest.current.onFail(reason),
       onReady: () => el.classList.add("ready"),
       quality: latest.current.quality,
@@ -221,7 +298,7 @@ export default function Globe(props: GlobeProps): ReactElement {
   // ---- the theme, whose code comes only when it is chosen ----
   const entry = themeEntry(props.theme);
   const mode = modeFor(entry, useMediaQuery(LIGHT) ? "light" : "dark");
-  const [worn, setWorn] = useState<Omit<Dress, "colours"> | null>(null);
+  const [worn, setWorn] = useState<Pick<Dress, "theme" | "mode"> | null>(null);
   useEffect(() => {
     let live = true;
     entry.load().then(
@@ -234,40 +311,61 @@ export default function Globe(props: GlobeProps): ReactElement {
   }, [entry, mode]);
   // After the page has the theme's colours, which are read from it here.
   useEffect(() => {
-    if (worn && box.current)
-      engine.current?.setTheme({ ...worn, colours: palette(box.current).scene });
+    if (!worn || !box.current) return;
+    const { scene, marks } = palette(box.current);
+    engine.current?.setTheme({ ...worn, colours: scene, marks });
   }, [worn]);
 
   // ---- what it shows ----
   const today = store.meta?.today ?? "";
-  const colourOf = useColourOf(props, today);
-  const globe = useMemo(
-    () => (store.nodes.has(rootId) ? layoutGlobe(rootId, childrenOf) : null),
-    [store, rootId, childrenOf],
+  const history = replay?.of ?? null;
+  const show = replay?.show ?? null;
+  const steady = useMemo(
+    () => (history && show ? steadyLayout(history, show) : null),
+    [history, show],
   );
-  const shown = useMemo(() => new Set(layout.nodes.map((p) => p.id)), [layout]);
+  const globe = useMemo(() => {
+    if (steady) return placesAt(steady, store);
+    return store.nodes.has(rootId) ? layoutGlobe(rootId, childrenOf) : null;
+  }, [steady, store, rootId, childrenOf]);
+  const listed: readonly Listed[] = steady ? (globe?.nodes ?? NOBODY) : layout.nodes;
+  const shown = useMemo(() => new Set(listed.map((p) => p.id)), [listed]);
+  const colourOf = useColourOf(
+    props.areaSlotOf,
+    rootId,
+    listed,
+    steady?.layout.nodes ?? NOBODY,
+    steady?.tops ?? null,
+    today,
+  );
   useEffect(() => {
     if (!box.current) return;
     const colours = palette(box.current);
     const look = (id: number): NodeLook => {
-      const n = store.nodes.get(id);
+      // The backdrop of a replay also asks for what is not there yet.
+      const n = store.nodes.get(id) ?? history?.byId.get(id);
       return n
         ? {
             colour: colours.of(colourOf(n)),
             glow: glowOf(n, today),
             form: formOf(n),
             progress: ringOf(n, store, rootId),
+            faded: n.deferred,
           }
-        : { colour: colours.of("--accent"), glow: 0, form: "star", progress: null };
+        : { colour: colours.of("--accent"), glow: 0, form: "star", progress: null, faded: false };
     };
     engine.current?.setTree({
       layout: globe ?? { nodes: [], byId: new Map(), radius: 0 },
       shown,
       look,
+      scenery: steady?.layout ?? null,
     });
-  }, [globe, shown, store, colourOf, today, rootId, worn]);
+  }, [globe, shown, store, colourOf, today, rootId, worn, steady, history]);
 
+  const replaying = steady !== null;
   const links = useMemo<{ lines: GlobeLink[]; tags: Map<number, LabelText> }>(() => {
+    // Links are today's, so a replay has none.
+    if (replaying) return { lines: [], tags: new Map() };
     const own = selected === null ? [] : selectedLinks(store.nodes.get(selected), layout);
     const tags = new Map<number, LabelText>();
     for (const l of own) {
@@ -290,7 +388,7 @@ export default function Globe(props: GlobeProps): ReactElement {
       });
     const all = drawnLinks(layout, (id) => store.nodes.get(id));
     return { lines: [...all.map(line(false)), ...own.map(line(true))], tags };
-  }, [selected, store, layout]);
+  }, [replaying, selected, store, layout]);
   useEffect(() => engine.current?.setLinks(links.lines), [links]);
 
   useEffect(() => {
@@ -300,12 +398,29 @@ export default function Globe(props: GlobeProps): ReactElement {
       if (text === undefined) {
         const n = store.nodes.get(id);
         text = n ? labelText(n, store, expanded, loading, colourOf(n), rootId, today) : null;
+        if (text && replaying) text.toggle = null;
         made.set(id, text);
       }
       return text;
     };
     engine.current?.setLabels(textOf, links.tags);
-  }, [store, expanded, loading, colourOf, rootId, today, links]);
+  }, [store, expanded, loading, colourOf, rootId, today, links, replaying]);
+
+  useEffect(() => {
+    const made = new Map<number, Detail | null>();
+    engine.current?.setDetails((id) => {
+      let detail = made.get(id);
+      if (detail === undefined) {
+        const n = store.nodes.get(id);
+        const closed = n !== undefined && n.child_count > 0 && !isOpen(n, store, expanded);
+        detail = n
+          ? detailOf(n, { closed, busy: loading.has(id), core: id === rootId, today })
+          : null;
+        made.set(id, detail);
+      }
+      return detail;
+    });
+  }, [store, expanded, loading, rootId, today]);
 
   const { compact, dimOutside, covered, highlight, quality, motion } = props;
   useEffect(() => engine.current?.setQuality(quality), [quality]);
@@ -314,7 +429,9 @@ export default function Globe(props: GlobeProps): ReactElement {
     () => engine.current?.setMostLabels(compact ? MOST_LABELS_PHONE : MOST_LABELS),
     [compact],
   );
-  useEffect(() => engine.current?.setSelected(selected), [selected]);
+  // A to-do picked in a replay may not be there yet at an earlier step.
+  const picked = replaying && selected !== null && !shown.has(selected) ? null : selected;
+  useEffect(() => engine.current?.setSelected(picked), [picked]);
   useEffect(() => engine.current?.setPaused(covered), [covered]);
   const bright = useMemo(() => {
     if (dimOutside === null || !layout.byId.has(dimOutside)) return null;
@@ -325,9 +442,16 @@ export default function Globe(props: GlobeProps): ReactElement {
   }, [layout, dimOutside]);
   useEffect(() => engine.current?.setBright(bright), [bright]);
   useEffect(() => {
-    const g = highlight.at(-1);
-    engine.current?.setFound(g ? { id: g.id, key: g.step } : null);
+    const found = highlight.findLast((g) => g.change === "found");
+    engine.current?.setFound(found ? { id: found.id, key: found.step } : null);
+    engine.current?.setGlows(highlight.filter((g) => g.change !== "found"));
   }, [highlight]);
+  const top = replay?.top ?? 0;
+  const bottom = replay?.bottom ?? 0;
+  useEffect(
+    () => engine.current?.setFrame(replaying ? { top, bottom, follow: true } : NO_FRAME),
+    [replaying, top, bottom],
+  );
 
   // ---- requests to move, each followed once its node is on the globe ----
   const { fitKey, focusRequest, linksRequest } = props;
@@ -335,10 +459,10 @@ export default function Globe(props: GlobeProps): ReactElement {
   // A new globe opens on the whole of it, so only a later fit has something to do.
   const fitted = useRef(fitKey);
   useEffect(() => {
-    if (fitted.current === fitKey || layout.nodes.length === 0) return;
+    if (fitted.current === fitKey || listed.length === 0) return;
     fitted.current = fitKey;
     engine.current?.fit();
-  }, [fitKey, layout]);
+  }, [fitKey, listed]);
   useEffect(() => {
     if (!requests.due("focus", focusRequest, (id) => layout.byId.has(id))) return;
     const sheet = compact && selected === focusRequest.id;
@@ -363,8 +487,11 @@ export default function Globe(props: GlobeProps): ReactElement {
     >
       <div className="globe-stage" ref={stage} />
       <div className="globe-labels" ref={overlay} aria-hidden="true" />
+      <LabelIcons box={icons} />
       <NodeList
         {...props}
+        listed={listed}
+        fixed={replaying}
         today={today}
         onFocus={(id) => engine.current?.setFocused(id)}
         screenOf={(id) => engine.current?.screenOf(id) ?? { x: 0, y: 0 }}
@@ -399,6 +526,27 @@ export default function Globe(props: GlobeProps): ReactElement {
   );
 }
 
+const isOpen = (n: ViewNode, store: Store, expanded: ReadonlySet<number>): boolean =>
+  expanded.has(n.id) && (store.children.get(n.id)?.length ?? 0) > 0;
+
+/** The small pictures a name can carry. They are copied from here, so they are React's own. */
+const LabelIcons = memo(function LabelIcons({ box }: { box: RefObject<HTMLDivElement | null> }) {
+  return (
+    <div ref={box} hidden>
+      {NODE_TYPES.map((type) => (
+        <span key={type} data-icon={type} className="globe-icon">
+          <TypeIcon type={type} />
+        </span>
+      ))}
+      {DOC_KINDS.map((kind) => (
+        <span key={kind} data-icon={kind} className={`globe-icon doc-ind-${kind}`}>
+          <Icon name={kind} size="13px" />
+        </span>
+      ))}
+    </div>
+  );
+});
+
 function labelText(
   n: ViewNode,
   store: Store,
@@ -408,16 +556,22 @@ function labelText(
   rootId: number,
   today: string,
 ): LabelText {
-  const open = expanded.has(n.id) && (store.children.get(n.id)?.length ?? 0) > 0;
+  const open = isOpen(n, store, expanded);
+  const closed = !open && n.child_count > 0;
+  const missing = missingChildren(store, n.id);
+  const [type, refinement] = [typeOf(n), refinementOf(n)];
   const region = n.id !== rootId && (n.parent === rootId || n.kind === "area");
-  const busy = loading.has(n.id) ? " loading…" : "";
+  const more =
+    (missing > 0 ? ` (+${String(missing)} not loaded)` : "") +
+    (loading.has(n.id) ? " loading…" : "");
   return {
-    text: clip(n.title, region || n.id === rootId ? 36 : 26) + busy,
+    text: clip(n.title, region || n.id === rootId ? 36 : 26) + more,
     cls: [
       region ? "area" : "",
       n.id === rootId ? "core" : "",
       isClosed(n) ? "closed" : "",
       n.status === "dropped" ? "dropped" : "",
+      n.deferred ? "deferred" : "",
     ]
       .filter(Boolean)
       .join(" "),
@@ -425,6 +579,9 @@ function labelText(
     marks: markers(n, today).map((m) => ({ key: m.key, glyph: m.glyph, cls: m.cls })),
     hidden: open ? 0 : n.child_count > 0 ? n.descendant_count : 0,
     toggle: n.child_count > 0 ? (open ? "open" : "closed") : null,
+    icons: [...(type ? [type] : []), ...docKindsOf(n)],
+    dot: refinement && `st-${refinement}`,
+    tip: `${spokeId(n.id)}  ${n.title}\n${describe(n, closed, today)}`,
   };
 }
 
@@ -434,7 +591,8 @@ function labelText(
  */
 function NodeList({
   store,
-  layout,
+  listed,
+  fixed,
   expanded,
   selected,
   today,
@@ -444,6 +602,9 @@ function NodeList({
   onFocus,
   screenOf,
 }: GlobeProps & {
+  listed: readonly Listed[];
+  /** Nothing opens or closes. */
+  fixed: boolean;
   today: string;
   onFocus: (id: number | null) => void;
   screenOf: (id: number) => { x: number; y: number };
@@ -469,10 +630,10 @@ function NodeList({
   };
   const items = useMemo(
     () =>
-      layout.nodes.flatMap((p) => {
+      listed.flatMap((p) => {
         const n = store.nodes.get(p.id);
         if (!n) return [];
-        const open = expanded.has(n.id) && (store.children.get(n.id)?.length ?? 0) > 0;
+        const open = isOpen(n, store, expanded);
         return [
           <div
             key={n.id}
@@ -481,12 +642,12 @@ function NodeList({
             data-node={n.id}
             aria-level={p.depth + 1}
             aria-selected={n.id === selected}
-            aria-expanded={n.child_count > 0 ? open : undefined}
+            aria-expanded={n.child_count > 0 && !fixed ? open : undefined}
             aria-label={`${spokeId(n.id)} ${n.title}: ${describe(n, !open && n.child_count > 0, today)}`}
           />,
         ];
       }),
-    [layout, store, expanded, selected, today],
+    [listed, fixed, store, expanded, selected, today],
   );
   return (
     <div
