@@ -1,5 +1,5 @@
-// Lines as threads of light: straight, a hair wide at any distance, added onto the picture. The
-// glow round them comes from bloom.
+// Lines as threads, straight and a hair wide at any distance, and the rings that show how much of a
+// parent is done. Where they run is the same in every theme; the theme shades them.
 import {
   AddEquation,
   BufferAttribute,
@@ -11,12 +11,11 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   OneFactor,
+  OneMinusSrcAlphaFactor,
   ZeroFactor,
   type Color,
-  type Matrix4,
   type Node,
   type TextureNode,
-  type UniformNode,
 } from "three/webgpu";
 import {
   attribute,
@@ -34,26 +33,33 @@ import {
   screenUV,
   smoothstep,
   varying,
+  vec3,
   vec4,
 } from "three/tsl";
 import type { Vec3 } from "./layout3d";
+import type { AirInputs, LineStyle } from "./theme";
 
-const STEPS = 8;
 /** Half the width of the strip a thread is drawn on, in pixels: room for its soft edge. */
 const STRIP_PX = 2;
 /** Threads this near the camera have faded out, and are whole again at the second distance. */
 const TOO_CLOSE = [0.4, 2.2] as const;
+/** Pieces a ring is drawn in. */
+const ROUND = 72;
 
-/** Unlit light added onto the picture, leaving how solid it is (alpha) alone. */
-export function glowMaterial(): MeshBasicNodeMaterial {
+/**
+ * Unlit things over the picture. Light is added and leaves how solid the picture is (alpha)
+ * alone; paint covers what is behind it, with its colour already multiplied by its alpha.
+ */
+export function unlitMaterial(blend: LineStyle["blend"] = "add"): MeshBasicNodeMaterial {
+  const over = blend === "over";
   const material = new MeshBasicNodeMaterial({
     transparent: true,
     blending: CustomBlending,
     blendEquation: AddEquation,
     blendSrc: OneFactor,
-    blendDst: OneFactor,
-    blendSrcAlpha: ZeroFactor,
-    blendDstAlpha: OneFactor,
+    blendDst: over ? OneMinusSrcAlphaFactor : OneFactor,
+    blendSrcAlpha: over ? OneFactor : ZeroFactor,
+    blendDstAlpha: over ? OneMinusSrcAlphaFactor : OneFactor,
     depthTest: false,
     depthWrite: false,
     side: DoubleSide,
@@ -80,225 +86,189 @@ const behindCore = (place: Node<"vec3">, shell: Node<"float">): Node<"float"> =>
     .mul(smoothstep(0, 0.5, core.z.sub(place.z)));
 };
 
-/** What every beam's shader reads besides its own line. */
-export interface BeamInputs {
-  /** The solid things' depth, so lines go behind them. */
-  depth: TextureNode;
-  /** World size of a page pixel at distance 1, and how many drawn pixels that is. */
-  pixel: UniformNode<"float", number>;
-  /** Distances from the camera where lines start and finish fading away. */
-  fadeFrom: UniformNode<"float", number>;
-  fadeTo: UniformNode<"float", number>;
-  /** Seconds of movement so far: it stands still when the globe does. */
-  time: UniformNode<"float", number>;
-  /** Radius of the glass round the core. */
-  shell: UniformNode<"float", number>;
+/** A flat strip along x from 0 to 1, in `steps` pieces, with y from -1 to 1 across it. */
+function strip(steps: number): InstancedBufferGeometry {
+  const geometry = new InstancedBufferGeometry();
+  const corners = new Float32Array((steps + 1) * 6);
+  const index: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    corners.set([i / steps, -1, 0, i / steps, 1, 0], i * 6);
+    const a = i * 2;
+    if (i < steps) index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+  }
+  geometry.setAttribute("position", new BufferAttribute(corners, 3));
+  geometry.setIndex(index);
+  geometry.instanceCount = 0;
+  return geometry;
 }
 
-export class Beams {
+/** Many strips drawn in one go, each with four numbers of each name. */
+class Strips<Name extends string> {
   readonly mesh: Mesh<InstancedBufferGeometry, MeshBasicNodeMaterial>;
-  private readonly attributes: InstancedBufferAttribute[];
+  protected readonly data: Record<Name, InstancedBufferAttribute>;
 
-  /** `even`: as bright at its far end as at its start, which is right for a link. */
-  constructor(
+  protected constructor(
     readonly capacity: number,
-    inputs: BeamInputs,
-    even: boolean,
+    steps: number,
+    names: readonly Name[],
+    blend: LineStyle["blend"],
   ) {
-    const geometry = new InstancedBufferGeometry();
-    const corners = new Float32Array((STEPS + 1) * 6);
-    const index: number[] = [];
-    for (let i = 0; i <= STEPS; i++) {
-      corners.set([i / STEPS, -1, 0, i / STEPS, 1, 0], i * 6);
-      const a = i * 2;
-      if (i < STEPS) index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
-    }
-    geometry.setAttribute("position", new BufferAttribute(corners, 3));
-    geometry.setIndex(index);
-    this.attributes = ["lineStart", "lineEnd", "startTint", "endTint"].map((name) => {
-      const a = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-      a.setUsage(DynamicDrawUsage);
-      geometry.setAttribute(name, a);
-      return a;
-    });
-    geometry.instanceCount = 0;
+    const geometry = strip(steps);
+    this.data = Object.fromEntries(
+      names.map((name) => {
+        const a = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+        a.setUsage(DynamicDrawUsage);
+        geometry.setAttribute(name, a);
+        return [name, a];
+      }),
+    ) as Record<Name, InstancedBufferAttribute>;
+    this.mesh = new Mesh(geometry, unlitMaterial(blend));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+  }
 
-    const from = attribute<"vec3">("lineStart", "vec3");
-    const to = attribute<"vec3">("lineEnd", "vec3");
+  /** Where the strip runs, in front of the camera, and what colour and how strong it is. */
+  protected shade(
+    point: Node<"vec3">,
+    along: Node<"vec3">,
+    pixel: Node<"float">,
+    colour: Node<"vec3">,
+    strength: Node<"float">,
+  ): void {
+    const px = point.z.negate().max(0.01).mul(pixel);
+    const side = along.cross(point).normalize().mul(positionGeometry.y).mul(px.mul(STRIP_PX));
+    const { material } = this.mesh;
+    material.vertexNode = cameraProjectionMatrix.mul(vec4(point.add(side), 1));
+    // Added light has no use for alpha; paint covers by it.
+    const cover = strength.clamp(0, 1);
+    material.colorNode =
+      material.blendDst === OneFactor
+        ? vec4(colour.mul(strength), 1)
+        : vec4(colour.mul(cover), cover);
+  }
+
+  commit(count: number): void {
+    this.mesh.geometry.instanceCount = count;
+    this.mesh.visible = count > 0;
+    for (const a of Object.values<InstancedBufferAttribute>(this.data)) a.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}
+
+const four = (name: string): Node<"vec4"> => attribute<"vec4">(name, "vec4");
+
+/** How much of a point at `at`, in front of the camera, is to be seen. */
+const seen = (inputs: AirInputs, at: Node<"vec3">): Node<"float"> =>
+  inFrontOf(inputs.depth, at.z)
+    .mul(behindCore(at, inputs.shell).mul(0.9).oneMinus())
+    .mul(smoothstep(inputs.fadeFrom, inputs.fadeTo, at.z.negate()).oneMinus())
+    .mul(smoothstep(TOO_CLOSE[0], TOO_CLOSE[1], at.z.negate()));
+
+export class Beams extends Strips<"lineStart" | "lineEnd" | "startTint" | "endTint"> {
+  /** `link`: as bright at its far end as at its start. */
+  constructor(capacity: number, inputs: AirInputs, style: LineStyle, link: boolean) {
+    super(capacity, 8, ["lineStart", "lineEnd", "startTint", "endTint"], style.blend);
+    const from = four("lineStart");
+    const to = four("lineEnd").xyz;
     const t = positionGeometry.x;
-    const viewPoint = cameraViewMatrix.mul(vec4(mix(from, to, t), 1)).xyz;
-    const viewTangent = cameraViewMatrix.mul(vec4(to.sub(from), 0)).xyz;
-    const px = viewPoint.z.negate().max(0.01).mul(inputs.pixel);
-    const side = viewTangent
-      .cross(viewPoint)
-      .normalize()
-      .mul(positionGeometry.y)
-      .mul(px.mul(STRIP_PX));
+    const point = cameraViewMatrix.mul(vec4(mix(from.xyz, to, t), 1)).xyz;
+    const way = cameraViewMatrix.mul(vec4(to.sub(from.xyz), 0)).xyz;
 
-    const across = varying(positionGeometry.y).mul(STRIP_PX);
+    const at = varying(point);
     const along = varying(t);
-    const long = varying(to.sub(from).length());
-    const place = varying(viewPoint);
-    const lineZ = place.z;
-    const thread = exp(across.mul(across).mul(-2.6));
-    const inFront = inFrontOf(inputs.depth, lineZ);
-    const near = smoothstep(inputs.fadeFrom, inputs.fadeTo, lineZ.negate()).oneMinus();
-    const close = smoothstep(TOO_CLOSE[0], TOO_CLOSE[1], lineZ.negate());
-    // From afar many threads share each pixel, so each gives less.
-    const far = float(9).div(lineZ.negate().max(9)).pow(0.9);
-
-    // The core's glass hides the ends inside it and dims what passes behind.
+    const length = varying(to.sub(from.xyz).length());
+    const away = along.mul(length);
+    // The core hides the ends inside it.
     const core = cameraViewMatrix.mul(vec4(0, 0, 0, 1)).xyz;
-    const outside = smoothstep(inputs.shell, inputs.shell.mul(1.2), place.sub(core).length());
-    const behind = behindCore(place, inputs.shell);
-
-    // One small pulse on each thread, each at its own time.
-    const own = varying(fract(float(instanceIndex).mul(0.618034)));
-    const at = fract(inputs.time.mul(0.16).add(own)).mul(1.3).sub(0.15);
-    const gap = along.sub(at).mul(long);
-    const pulse = exp(gap.mul(gap).mul(-90)).mul(even ? 5 : 7);
-    const fall = even ? float(1) : mix(float(0.14), float(0.8), along.oneMinus().pow(1.6));
-    const tint = mix(
-      varying(attribute<"vec3">("startTint", "vec3")),
-      varying(attribute<"vec3">("endTint", "vec3")),
-      along,
-    );
-    const strength = thread
-      .mul(inFront)
-      .mul(near)
-      .mul(close)
-      .mul(far)
+    const outside = smoothstep(inputs.shell, inputs.shell.mul(1.2), at.sub(core).length());
+    // Many lines leaving one node lie over each other there: each starts faint, so together they
+    // are about as bright as one.
+    const gather = away.div(varying(from.w).max(1e-3)).clamp(0.06, 1);
+    const strength = style
+      .strength(
+        {
+          across: varying(positionGeometry.y).mul(STRIP_PX),
+          along,
+          length,
+          away,
+          depth: at.z.negate(),
+          own: varying(fract(float(instanceIndex).mul(0.618034))),
+          time: inputs.time,
+        },
+        link,
+      )
+      .mul(seen(inputs, at))
       .mul(outside)
-      .mul(behind.mul(0.9).oneMinus())
-      .mul(fall.add(pulse.mul(fall.mul(0.6).add(0.4))));
-    const material = glowMaterial();
-    material.vertexNode = cameraProjectionMatrix.mul(vec4(viewPoint.add(side), 1));
-    material.colorNode = vec4(tint.mul(strength), 1);
-    this.mesh = new Mesh(geometry, material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
+      .mul(link ? float(1) : gather);
+    const first = varying(four("startTint"));
+    const last = varying(four("endTint"));
+    this.shade(
+      point,
+      way,
+      inputs.pixel,
+      mix(first.xyz, last.xyz, along),
+      strength.mul(mix(first.w, last.w, along)),
+    );
   }
 
-  /** Line `i`, from `a` to `b`, with the colour and brightness of each end. */
-  set(i: number, a: Vec3, b: Vec3, ca: Color, cb: Color, brightness: number): void {
-    const [start, end, first, last] = this.attributes as [
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-    ];
-    start.setXYZ(i, a.x, a.y, a.z);
-    end.setXYZ(i, b.x, b.y, b.z);
-    first.setXYZ(i, ca.r * brightness, ca.g * brightness, ca.b * brightness);
-    last.setXYZ(i, cb.r * brightness, cb.g * brightness, cb.b * brightness);
-  }
-
-  commit(count: number): void {
-    this.mesh.geometry.instanceCount = count;
-    this.mesh.visible = count > 0;
-    for (const a of this.attributes) a.needsUpdate = true;
-  }
-
-  dispose(): void {
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
+  /**
+   * Line `i`, from `a` to `b`, with the colour of each end. `gather`: how far from its start it
+   * shares its place with others.
+   */
+  set(i: number, a: Vec3, b: Vec3, ca: Color, cb: Color, strength: number, gather = 0): void {
+    const { lineStart, lineEnd, startTint, endTint } = this.data;
+    lineStart.setXYZW(i, a.x, a.y, a.z, gather);
+    lineEnd.setXYZW(i, b.x, b.y, b.z, 0);
+    startTint.setXYZW(i, ca.r, ca.g, ca.b, strength);
+    endTint.setXYZW(i, cb.r, cb.g, cb.b, strength);
   }
 }
 
-const ROUND = 128;
-
-/** Orbits: circles of light round a node, as thin as the threads. */
-export class Orbits {
-  readonly mesh: Mesh<InstancedBufferGeometry, MeshBasicNodeMaterial>;
-  private readonly attributes: InstancedBufferAttribute[];
-
-  constructor(
-    readonly capacity: number,
-    inputs: BeamInputs,
-  ) {
-    const geometry = new InstancedBufferGeometry();
-    const corners = new Float32Array((ROUND + 1) * 6);
-    const index: number[] = [];
-    for (let i = 0; i <= ROUND; i++) {
-      corners.set([i / ROUND, -1, 0, i / ROUND, 1, 0], i * 6);
-      const a = i * 2;
-      if (i < ROUND) index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
-    }
-    geometry.setAttribute("position", new BufferAttribute(corners, 3));
-    geometry.setIndex(index);
-    this.attributes = ["middle", "axisA", "axisB", "hue"].map((name) => {
-      const a = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-      a.setUsage(DynamicDrawUsage);
-      geometry.setAttribute(name, a);
-      return a;
-    });
-    geometry.instanceCount = 0;
-
+/**
+ * Progress rings: the 2D map's, always facing the camera. The done part runs clockwise from the
+ * top, over a faint whole circle.
+ */
+export class Rings extends Strips<"middle" | "ring" | "hue"> {
+  constructor(capacity: number, inputs: AirInputs, blend: LineStyle["blend"], done: Color) {
+    super(capacity, ROUND, ["middle", "ring", "hue"], blend);
+    const middle = four("middle");
+    // x: part done; y, z: strength of that part and of the rest.
+    const ring = four("ring");
     const turn = positionGeometry.x.mul(2 * Math.PI);
-    const a = attribute<"vec3">("axisA", "vec3");
-    const b = attribute<"vec3">("axisB", "vec3");
-    const point = attribute<"vec3">("middle", "vec3").add(a.mul(turn.cos())).add(b.mul(turn.sin()));
-    const along = b.mul(turn.cos()).sub(a.mul(turn.sin()));
-    const viewPoint = cameraViewMatrix.mul(vec4(point, 1)).xyz;
-    const viewAlong = cameraViewMatrix.mul(vec4(along, 0)).xyz;
-    const px = viewPoint.z.negate().max(0.01).mul(inputs.pixel);
-    const side = viewAlong
-      .cross(viewPoint)
-      .normalize()
-      .mul(positionGeometry.y)
-      .mul(px.mul(STRIP_PX));
+    const centre = cameraViewMatrix.mul(vec4(middle.xyz, 1)).xyz;
+    const point = centre.add(vec3(turn.sin(), turn.cos(), 0).mul(middle.w));
+    const way = vec3(turn.cos(), turn.sin().negate(), 0);
+
+    const at = varying(point);
     const across = varying(positionGeometry.y).mul(STRIP_PX);
-    const at = varying(viewPoint);
-    const z = at.z;
-    // A bright arc runs round each, so the circle has a direction.
-    const place = fract(
-      varying(positionGeometry.x)
-        .add(inputs.time.mul(0.07))
-        .add(varying(fract(float(instanceIndex).mul(0.618034)))),
-    );
-    const strength = exp(across.mul(across).mul(-2.6))
-      .mul(inFrontOf(inputs.depth, z))
-      .mul(behindCore(at, inputs.shell).mul(0.93).oneMinus())
-      .mul(smoothstep(inputs.fadeFrom, inputs.fadeTo, z.negate()).oneMinus())
-      .mul(smoothstep(TOO_CLOSE[0], TOO_CLOSE[1], z.negate()))
-      .mul(
-        place
-          .pow(5)
-          .mul(2.2)
-          .mul(smoothstep(1, 0.985, place))
-          .add(0.22),
-      );
-    const material = glowMaterial();
-    material.vertexNode = cameraProjectionMatrix.mul(vec4(viewPoint.add(side), 1));
-    material.colorNode = vec4(varying(attribute<"vec3">("hue", "vec3")).mul(strength), 1);
-    this.mesh = new Mesh(geometry, material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
+    const values = varying(ring);
+    const isDone = varying(positionGeometry.x).lessThan(values.x).select(float(1), float(0));
+    // A ring only a few pixels wide is a smudge, so it fades away with distance.
+    const wide = varying(middle.w.div(centre.z.negate().max(0.01).mul(inputs.pixel)));
+    const strength = exp(across.mul(across).mul(-1.6))
+      .mul(mix(values.z, values.y, isDone))
+      .mul(seen(inputs, at))
+      .mul(smoothstep(2.5, 7, wide));
+    const colour = mix(varying(four("hue")).xyz, vec3(done.r, done.g, done.b), isDone);
+    this.shade(point, way, inputs.pixel, colour, strength);
   }
 
-  /** Circle `i`: the unit circle across the y axis, placed by `m`. */
-  set(i: number, m: Matrix4, colour: Color, brightness: number): void {
-    const e = m.elements;
-    const [middle, a, b, hue] = this.attributes as [
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-      InstancedBufferAttribute,
-    ];
-    middle.setXYZ(i, e[12], e[13], e[14]);
-    a.setXYZ(i, e[0], e[1], e[2]);
-    b.setXYZ(i, e[8], e[9], e[10]);
-    hue.setXYZ(i, colour.r * brightness, colour.g * brightness, colour.b * brightness);
-  }
-
-  commit(count: number): void {
-    this.mesh.geometry.instanceCount = count;
-    this.mesh.visible = count > 0;
-    for (const a of this.attributes) a.needsUpdate = true;
-  }
-
-  dispose(): void {
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
+  set(
+    i: number,
+    at: Vec3,
+    radius: number,
+    progress: number,
+    rest: Color,
+    strength: { done: number; rest: number },
+  ): void {
+    const { middle, ring, hue } = this.data;
+    middle.setXYZW(i, at.x, at.y, at.z, radius);
+    // Past 1, so the last piece of a finished ring is not lost to rounding.
+    ring.setXYZW(i, progress >= 1 ? 2 : progress, strength.done, strength.rest, 0);
+    hue.setXYZW(i, rest.r, rest.g, rest.b, 1);
   }
 }

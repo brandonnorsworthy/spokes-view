@@ -34,7 +34,14 @@ import { layoutRadial } from "./layout";
 import { Legend } from "./Legend";
 import { copyActions, docActions, NodeActions } from "./NodeActions";
 import { nextOnlyKeep } from "./nextOnly";
-import { initialThreeD, initialView, persistThreeD, persistView } from "./prefs";
+import {
+  initialTheme,
+  initialThreeD,
+  initialView,
+  persistTheme,
+  persistThreeD,
+  persistView,
+} from "./prefs";
 import { buildReplay, changes, describeStep, storeAt, type Replay } from "./replay";
 import { ReplayBar, scopeLabel, type Speed } from "./ReplayBar";
 import { togglesForHit } from "./searchQuery";
@@ -219,6 +226,7 @@ export function App(): ReactElement {
   const [threeD, setThreeD] = useState(opening.on);
   /** Why 3D is not showing although it was asked for. */
   const [quality, setQuality] = useState(loadQuality);
+  const [theme, setTheme] = useState(initialTheme);
   const [level, setLevel] = useState<Level | null>(null);
   const [threeDNote, setThreeDNote] = useState(opening.note);
   /** Undefined until the browser has been checked. */
@@ -294,6 +302,7 @@ export function App(): ReactElement {
     persistView({ shown, nextOnly });
   }, [shown, nextOnly]);
   useEffect(() => persistThreeD(threeD), [threeD]);
+  useEffect(() => persistTheme(theme, threeD), [theme, threeD]);
   // The check opens a graphics context, so it waits until the page is up.
   useEffect(() => {
     if (opening.note === CRASHED) markStarting(false);
@@ -1298,6 +1307,7 @@ export function App(): ReactElement {
                 highlight={glowFound}
                 covered={body !== null}
                 quality={quality}
+                theme={theme}
                 onLevel={setLevel}
                 onFail={leaveThreeD}
               />
@@ -1425,6 +1435,8 @@ export function App(): ReactElement {
               setQuality(q);
               saveQuality(q);
             },
+            theme,
+            onTheme: setTheme,
             level,
           },
           serverName: server,

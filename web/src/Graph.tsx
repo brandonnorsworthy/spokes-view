@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import type { Layout, NodePos } from "./layout";
-import { branchProgress } from "./DetailPanel";
 import {
   clip,
   EPIC_SCALE,
@@ -19,6 +18,7 @@ import { LinkLines, LinkNames, SelectedLinks } from "./LinkLines";
 import { anchorOf, selectedLinks } from "./linkGeometry";
 import { easeInOut, focusTarget, interpolateView, labelFlip, screenOf } from "./focus";
 import type { View } from "./focus";
+import { progressMap } from "./progress";
 import type { Store } from "./treeStore";
 import { knownChildren, missingChildren, needsFetch } from "./treeStore";
 import type { ViewNode } from "./types";
@@ -1034,30 +1034,6 @@ function isEpicGlyph(n: ViewNode, p: NodePos): boolean {
 /** Radius of a node's glyph, layout units at glyph scale: an epic is drawn larger. */
 function glyphBase(n: ViewNode, p: NodePos, store: Store): number {
   return nodeRadius(p, isParent(n, p, store)) * (isEpicGlyph(n, p) ? EPIC_SCALE : 1);
-}
-
-/**
- * Share of a parent's children that are done, by the same rule as the details panel, the
- * Backlog and Kanban (`branchProgress`); 0 when unknown.
- */
-function progressOf(n: ViewNode, store: Store): number {
-  const kids: ViewNode[] = [];
-  for (const id of knownChildren(store, n.id)) {
-    const kid = store.nodes.get(id);
-    if (kid) kids.push(kid);
-  }
-  const p = branchProgress(n, kids);
-  return p && p.total > 0 ? Math.min(1, p.done / p.total) : 0;
-}
-
-/** Progress of every drawn node with children, by id. */
-function progressMap(layout: Layout, store: Store): ReadonlyMap<number, number> {
-  const out = new Map<number, number>();
-  for (const p of layout.nodes) {
-    const n = store.nodes.get(p.id);
-    if (n) out.set(p.id, progressOf(n, store));
-  }
-  return out;
 }
 
 /** Text inside an area's pill: its title, and the count hidden beneath when collapsed. */

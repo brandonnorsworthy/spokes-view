@@ -1,16 +1,16 @@
-// The things in the globe's scenes and how they move: nodes, the lines between them, links and
-// the glowing core. Every value eases toward its target, so a change is a movement.
+// The things in the globe's scenes and how they move: nodes, the lines between them, links, rings
+// and the core. Every value eases toward its target, so a change is a movement. What they look like
+// is the theme's.
 import {
   Color,
   DynamicDrawUsage,
-  Euler,
   Fog,
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
-  Mesh,
   PerspectiveCamera,
   Quaternion,
+  type Object3D,
   Scene,
   Vector3,
   type TextureNode,
@@ -19,12 +19,22 @@ import {
 import { uniform } from "three/tsl";
 import { FOV, pixelSize, pose, type Size, type View } from "./camera";
 import { clear } from "./clear";
-import { Beams, Orbits, type BeamInputs } from "./beams";
-import { makeCore } from "./core";
+import { Beams, Rings } from "./beams";
 import type { Layout3d, Node3d, Vec3 } from "./layout3d";
-import type { Form, NodeStyle, Part } from "./nodeStyle";
 import type { LevelSpec } from "./quality";
-import { makeStars, Stage } from "./stage";
+import type {
+  AirInputs,
+  Form,
+  GlobeTheme,
+  LineStyle,
+  NodeParts,
+  NodeState,
+  Part,
+  ThemeContext,
+  ThemeLayer,
+  ThemeStage,
+} from "./theme";
+import type { Mode } from "./themes";
 
 /** How one node looks apart from where it is. */
 export interface NodeLook {
@@ -32,6 +42,8 @@ export interface NodeLook {
   /** Its own light, 0 upward. */
   glow: number;
   form: Form;
+  /** Part of it that is done: a ring shows it. Null for a node without one. */
+  progress: number | null;
 }
 
 export interface GlobeLink {
@@ -48,28 +60,15 @@ export interface GlobeColours {
   focus: string;
   related: string;
   blocks: string;
+  done: string;
 }
 
-/** The core's glass next to its size in the layout. */
-export const SHELL = 1.35;
-/** The orbits round it: radius next to the glass, and how they lean. */
-const CORE_ORBITS = [
-  [1.14, 0.5, 0.25],
-  [1.2, -0.75, 1.1],
-  [1.42, 0.12, -0.3],
-] as const;
 const FAR = 130;
 const NOTHING = new Matrix4().makeScale(0, 0, 0);
 /** At most this many nodes are drawn rounder, those over this many pixels in radius. */
 const MOST_NEAR = 64;
 const NEAR_PX = 15;
 const UP = new Vector3(0, 1, 0);
-const SIDE = new Vector3(1, 0, 0);
-/** The rings round an area: how wide next to its ball, and how far tipped. */
-const RINGS = [
-  [1.45, 0],
-  [1.75, 0.42],
-] as const;
 /** Easing rates per second: places and sizes, and the quicker highlights. */
 const MOVE_RATE = 7;
 const LIGHT_RATE = 12;
@@ -78,7 +77,10 @@ const WAVE_S = 0.09;
 const STILL = 0.002;
 
 /** One node on the move. */
-interface Body extends Vec3 {
+interface Body extends NodeState {
+  x: number;
+  y: number;
+  z: number;
   node: Node3d;
   /** Index of its parent's body; itself for the root. */
   parent: number;
@@ -89,6 +91,7 @@ interface Body extends Vec3 {
   wait: number;
   colour: Color;
   form: Form;
+  progress: number | null;
   glow: number;
   hover: number;
   dim: number;
@@ -130,7 +133,7 @@ class Balls {
     this.mesh.setMatrixAt(i, matrix);
     this.tint.setXYZ(i, b.colour.r, b.colour.g, b.colour.b);
     this.state.setXYZW(i, b.glow, b.hover, b.dim, b.selected);
-    this.form.setX(i, b.form === "star" ? 0 : 1);
+    this.form.setX(i, b.form === "star" ? 0 : b.form === "area" ? 2 : 1);
   }
 
   hide(i: number): void {
@@ -167,48 +170,57 @@ export class World {
   private readonly places = new Map<number, number>();
   private edges: Beams | null = null;
   private beams: Beams | null = null;
-  private inputs: BeamInputs | null = null;
+  private inputs: AirInputs | null = null;
   private readonly pixel = uniform(0.001);
   private readonly fadeFrom = uniform(20);
   private readonly fadeTo = uniform(40);
   private readonly time = uniform(0);
   private readonly shell = uniform(1);
-  /** The core's brightness: lower close up, where it lies behind the node in view. */
   private readonly coreLight = uniform(1);
-  private core: Mesh | null = null;
+  private core: Object3D | null = null;
   private gems: Balls | null = null;
-  private rings: Orbits | null = null;
+  private rings: Rings | null = null;
+  /** The theme's own picture, when it has one. */
+  layer: ThemeLayer | null = null;
 
-  private readonly stage: Stage;
+  private readonly stage: ThemeStage;
+  private readonly parts: NodeParts;
+  private readonly lines: LineStyle;
+  private readonly context: ThemeContext;
   private readonly fog: Fog;
   private readonly focus: Color;
+  private readonly done: Color;
   private readonly linkColours: Record<GlobeLink["kind"], Color>;
 
   constructor(
     renderer: WebGPURenderer,
-    private readonly style: NodeStyle,
-    private readonly spec: LevelSpec,
-    private readonly colours: GlobeColours,
+    readonly theme: GlobeTheme,
+    readonly mode: Mode,
+    spec: LevelSpec,
+    { background, core, focus, blocks, related, done }: GlobeColours,
   ) {
-    this.scene.background = new Color(colours.background);
-    this.fog = new Fog(colours.background, 20, 50);
+    this.scene.background = new Color(background);
+    this.fog = new Fog(background, 20, 50);
     this.scene.fog = this.fog;
-    this.focus = new Color(colours.focus);
-    this.linkColours = {
-      blocks: new Color(colours.blocks),
-      related: new Color(colours.related),
-    };
-    this.stage = new Stage(renderer, this.scene, spec, colours.background);
+    this.focus = new Color(focus);
+    this.done = new Color(done);
+    this.linkColours = { blocks: new Color(blocks), related: new Color(related) };
+    this.parts = theme.nodes(spec.detail, mode);
+    this.lines = theme.lines(mode);
+    this.context = { renderer, scene: this.scene, spec, mode, background, core };
+    this.stage = theme.stage(this.context);
   }
 
   /** Called by the pipeline once the solid pass exists: the see-through things read it. */
-  readonly onSolid = (colour: TextureNode, depth: TextureNode): void => {
+  onSolid(colour: TextureNode, depth: TextureNode): void {
     const { pixel, fadeFrom, fadeTo, time, shell, coreLight: light } = this;
-    const { environment } = this.stage;
-    this.inputs = { depth, pixel, fadeFrom, fadeTo, time, shell };
-    this.core = makeCore({ colour, depth, environment, time, light, shell }, this.colours.core);
-    this.lineScene.add(this.core, makeStars(this.spec.stars, depth));
-  };
+    this.inputs = { colour, depth, pixel, fadeFrom, fadeTo, time, shell, light };
+    const { core, others } = this.stage.air(this.inputs);
+    this.core = core ?? null;
+    if (core) this.lineScene.add(core);
+    if (others.length > 0) this.lineScene.add(...others);
+    this.layer = this.theme.layer?.(this.inputs, this.context) ?? null;
+  }
 
   /** A new tree, or the same one with other nodes drawn. Nodes that stay glide to their place. */
   setTree(layout: Layout3d, shown: ReadonlySet<number>, look: (id: number) => NodeLook): void {
@@ -220,7 +232,7 @@ export class World {
       const parent = node.parent === null ? i : (this.index.get(node.parent) ?? i);
       const above = this.bodies[parent];
       const visible = shown.has(node.id);
-      const { colour, glow, form } = look(node.id);
+      const { colour, glow, form, progress } = look(node.id);
       const body: Body = old.get(node.id) ?? {
         x: above?.x ?? node.x,
         y: above?.y ?? node.y,
@@ -234,6 +246,7 @@ export class World {
         wait: old.size === 0 ? node.depth * WAVE_S : 0,
         colour: new Color(),
         form,
+        progress,
         glow: 0,
         hover: 0,
         dim: 0,
@@ -247,6 +260,7 @@ export class World {
       body.colour.set(colour);
       body.glow = glow;
       body.form = form;
+      body.progress = progress;
       this.bodies.push(body);
     });
     if (this.hovered !== null && !this.index.has(this.hovered)) this.hovered = null;
@@ -345,21 +359,8 @@ export class World {
   private makeRoom(): void {
     if (!this.inputs) return;
     const count = this.bodies.length;
-    if (!this.nodes || this.nodes.room < count) {
-      if (this.nodes) {
-        this.scene.remove(this.nodes.mesh);
-        this.nodes.mesh.dispose();
-      }
-      this.nodes = new Balls(roomFor(count), this.style.ball);
-      this.scene.add(this.nodes.mesh);
-    }
-    if (!this.near) {
-      this.near = new Balls(MOST_NEAR, this.style.fine);
-      this.scene.add(this.near.mesh);
-    }
-    const formed = (form: Form): number => this.bodies.filter((b) => b.form === form).length;
-    const few = (old: Balls | null, needed: number, part: Part): Balls => {
-      if (old && old.room >= needed) return old;
+    const few = (old: Balls | null, needed: number, part: Part | undefined): Balls | null => {
+      if (!part || (old && old.room >= needed)) return old;
       if (old) {
         this.scene.remove(old.mesh);
         old.mesh.dispose();
@@ -368,23 +369,26 @@ export class World {
       this.scene.add(made.mesh);
       return made;
     };
-    this.gems = few(this.gems, formed("gem"), this.style.gem);
-    const rings = 2 * formed("area") + CORE_ORBITS.length;
+    const { ball, fine, gem } = this.parts;
+    this.nodes = few(this.nodes, count, ball);
+    this.near = few(this.near, MOST_NEAR, fine);
+    this.gems = few(this.gems, this.bodies.filter((b) => b.form === "gem").length, gem);
+    const rings = this.bodies.filter((b) => b.progress !== null).length;
     if (!this.rings || this.rings.capacity < rings) {
       if (this.rings) {
         this.lineScene.remove(this.rings.mesh);
         this.rings.dispose();
       }
-      this.rings = new Orbits(roomFor(rings), this.inputs);
+      this.rings = new Rings(roomFor(rings), this.inputs, this.lines.blend, this.done);
       this.lineScene.add(this.rings.mesh);
     }
-    const beams = (old: Beams | null, needed: number, even: boolean): Beams => {
+    const beams = (old: Beams | null, needed: number, link: boolean): Beams => {
       if (old && old.capacity >= needed) return old;
       if (old) {
         this.lineScene.remove(old.mesh);
         old.dispose();
       }
-      const made = new Beams(roomFor(needed), this.inputs as BeamInputs, even);
+      const made = new Beams(roomFor(needed), this.inputs as AirInputs, this.lines, link);
       this.lineScene.add(made.mesh);
       return made;
     };
@@ -394,77 +398,84 @@ export class World {
 
   /** Copies every node's current state into the buffers the graphics card reads. */
   private write(): void {
-    const { nodes, near, places, edges, gems, rings } = this;
-    if (!nodes || !near || !edges || !gems || !rings) return;
-    for (let i = 0; i < MOST_NEAR; i++) near.hide(i);
+    const { nodes, near, places, edges, gems, rings, lines } = this;
+    if (!edges || !rings) return;
+    for (let i = 0; i < MOST_NEAR; i++) near?.hide(i);
     const count = { gems: 0, rings: 0 };
     const matrix = new Matrix4();
     const at = new Vector3();
     const size = new Vector3();
     const turn = new Quaternion();
-    const lean = new Quaternion();
     const starts = new Color();
     const ends = new Color();
-    const hub = this.bodies[0];
-    if (hub) {
-      const wide = hub.size * (1 + hub.hover * 0.06) * SHELL;
-      for (const [out, a, c] of CORE_ORBITS) {
-        lean.setFromEuler(new Euler(a, 0, c));
-        matrix.compose(at.set(0, 0, 0), lean, size.setScalar(wide * out));
-        rings.set(count.rings++, matrix, starts.set(this.colours.core), 1.3 + hub.hover);
-      }
-    }
+    const kids = new Map<number, number>();
+    for (const b of this.bodies) kids.set(b.parent, (kids.get(b.parent) ?? 0) + 1);
     this.bodies.forEach((b, i) => {
-      const r = i === 0 ? 0 : b.size * (1 + b.hover * this.style.hoverGrow);
-      // Every body's own axis points away from the core.
+      const r = b.size * (1 + b.hover * (i === 0 ? 0.06 : this.parts.hoverGrow));
+      if (i === 0) {
+        this.shell.value = Math.max(0.001, r) * this.theme.shell;
+        this.core?.scale.setScalar(this.shell.value);
+      }
+      const ring = i === 0 ? lines.coreRing : lines.ring;
+      if (b.progress !== null && ring && r > 0.001) {
+        const shine = (1 + b.hover * 0.6 + b.selected * 0.4) * (1 - 0.9 * b.dim);
+        rings.set(
+          count.rings++,
+          b,
+          (i === 0 ? this.shell.value : r) * ring.radius,
+          b.progress,
+          b.colour,
+          { done: ring.done * shine, rest: ring.rest * shine },
+        );
+      }
+      // Every body's own axis points away from the core, which the theme draws itself.
       turn.setFromUnitVectors(UP, at.set(b.x, b.y, b.z).normalize());
       at.set(b.x, b.y, b.z);
-      matrix.compose(at, turn, size.setScalar(r));
-      if (b.form === "gem") {
-        nodes.set(i, NOTHING, b);
+      matrix.compose(at, turn, size.setScalar(i === 0 ? 0 : r));
+      if (b.form === "gem" && gems) {
+        nodes?.set(i, NOTHING, b);
         gems.set(count.gems++, matrix, b);
       } else {
-        const place = places.get(b.node.id);
-        nodes.set(i, place === undefined ? matrix : NOTHING, b);
-        if (place !== undefined) near.set(place, matrix, b);
-      }
-      if (b.form === "area" && i > 0) {
-        // A region has two; an area further down has one, fainter.
-        const main = b.node.depth === 1;
-        for (const [wide, tip] of main ? RINGS : RINGS.slice(0, 1)) {
-          lean.setFromAxisAngle(SIDE, tip).premultiply(turn);
-          matrix.compose(at, lean, size.setScalar(r * wide));
-          const shine = ((main ? 1.5 : 0.6) + b.hover + b.selected) * (1 - 0.9 * b.dim);
-          rings.set(count.rings++, matrix, b.colour, shine);
-        }
+        const place = near ? places.get(b.node.id) : undefined;
+        nodes?.set(i, place === undefined ? matrix : NOTHING, b);
+        if (place !== undefined) near?.set(place, matrix, b);
       }
       if (i === 0) return;
       const from = this.bodies[b.parent] as Body;
       // Where many lines leave one node each is fainter, so together they do not turn white.
-      const crowd = 1 / Math.sqrt(1 + (from.node.weight - 1) / 12);
-      const plain = Math.max(0.12, Math.min(0.6, 0.75 * crowd * (b.node.weight > 1 ? 1.5 : 1)));
+      const fan = kids.get(b.parent) ?? 1;
+      const crowd = 1 / Math.sqrt(1 + (fan - 1) / 10);
+      const plain = Math.max(0.16, Math.min(0.6, 0.75 * crowd * (b.node.weight > 1 ? 1.4 : 1)));
       const there = b.node.size > 0 ? Math.min(1, b.size / b.node.size) : 0;
-      starts.copy(from.node.depth === 0 ? b.colour : from.colour).lerp(this.focus, b.path);
-      ends.copy(b.colour).lerp(this.focus, b.path);
+      starts.copy(lines.colour(from.node.depth === 0 ? b.colour : from.colour));
+      starts.lerp(this.focus, b.path);
+      ends.copy(lines.colour(b.colour)).lerp(this.focus, b.path);
       const lit = Math.max(b.hover, from.hover) * 0.5;
       const strength = (plain + lit) * (1 - 0.9 * b.dim);
-      edges.set(i - 1, from, b, starts, ends, (strength + (1.5 - strength) * b.path) * there);
+      // A thread lit up as the way to the selected node is whole all along.
+      const gather = from.size * (1 + Math.sqrt(fan) * 0.35) * (1 - b.path);
+      edges.set(
+        i - 1,
+        from,
+        b,
+        starts,
+        ends,
+        (strength + (1.5 - strength) * b.path) * there,
+        gather,
+      );
     });
-    nodes.commit(this.bodies.length);
-    near.commit(places.size === 0 ? 0 : MOST_NEAR);
-    gems.commit(count.gems);
+    nodes?.commit(this.bodies.length);
+    near?.commit(places.size === 0 ? 0 : MOST_NEAR);
+    gems?.commit(count.gems);
     rings.commit(count.rings);
     edges.commit(Math.max(0, this.bodies.length - 1));
-
-    const core = this.bodies[0];
-    const scale = core ? Math.max(0.001, core.size * (1 + core.hover * 0.06)) : 0.001;
-    this.shell.value = scale * SHELL;
-    this.core?.scale.setScalar(scale * SHELL);
+    this.layer?.update(this.bodies);
     this.writeLinks();
   }
 
   /** Picks the nodes to draw rounder. One that stays keeps its place, so its motion is known. */
   private chooseNear(eye: Vec3, pixel: number): void {
+    if (!this.near) return;
     const large = this.bodies
       .flatMap((b) => {
         const away = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
@@ -544,10 +555,13 @@ export class World {
 
   dispose(): void {
     clear(this.scene);
+    // The renderer hangs the sky's own ball on this.
+    this.scene.backgroundNode?.dispose();
     clear(this.lineScene);
-    for (const { geometry, material } of [this.style.ball, this.style.fine, this.style.gem]) {
-      geometry.dispose();
-      material.dispose();
+    if (this.layer) clear(this.layer.scene);
+    for (const part of [this.parts.ball, this.parts.fine, this.parts.gem]) {
+      part?.geometry.dispose();
+      part?.material.dispose();
     }
     this.stage.dispose();
   }

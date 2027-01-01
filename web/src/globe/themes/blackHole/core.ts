@@ -12,8 +12,6 @@ import {
   Vector3,
   type Node,
   type Texture,
-  type TextureNode,
-  type UniformNode,
 } from "three/webgpu";
 import {
   cameraFar,
@@ -42,18 +40,14 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { FOV } from "./camera";
+import { FOV } from "../../camera";
+import type { AirInputs } from "../../theme";
 
-export interface CoreInputs {
-  /** The solid things: their colour and depth. */
-  colour: TextureNode;
-  depth: TextureNode;
+export interface CoreInputs extends Pick<
+  AirInputs,
+  "colour" | "depth" | "time" | "light" | "shell"
+> {
   environment: Texture;
-  /** Seconds of movement so far. */
-  time: UniformNode<"float", number>;
-  light: UniformNode<"float", number>;
-  /** Radius of the outer glass. */
-  shell: UniformNode<"float", number>;
 }
 
 const STEPS = 18;
@@ -138,17 +132,25 @@ export function makeCore(inputs: CoreInputs, colour: string): Mesh {
       .mul(vec2(screenSize.y.div(screenSize.x).negate(), 1))
       .mul(size)
       .mul(grazing.pow(1.6).mul(1.3).add(0.06));
-    const bent = (k: number): Node<"vec3"> => inputs.colour.sample(screenUV.add(push.mul(k))).rgb;
-    const through = vec3(bent(0.97).r, bent(1).g, bent(1.03).b)
-      .min(vec3(6))
+    // Averaged over a few places along the push: one sample would show the raw edges of the
+    // things behind as coloured steps. Toward the rim the picture is
+    // squeezed past use, so it is left out there.
+    const bent = (k: number): Node<"vec3"> =>
+      inputs.colour.sample(screenUV.add(push.mul(k))).rgb.min(vec3(1.5));
+    const [near, middling, far] = [bent(0.8), bent(0.95), bent(1.1)];
+    const through = near
+      .mul(vec3(0.45, 0.33, 0.22))
+      .add(middling.mul(0.34))
+      .add(far.mul(vec3(0.21, 0.33, 0.44)))
       .mul(0.55)
+      .mul(smoothstep(0.35, 0.8, facing))
       .mul(hits.mul(0.6).oneMinus());
 
     const mirror = pmremTexture(
       environment,
       ray.reflect(normal),
-      smoothstep(0.7, 1, grazing).mul(0.4),
-    ).min(vec3(9));
+      smoothstep(0.5, 1, grazing).mul(0.6).add(0.06),
+    ).min(vec3(4));
     const sheen = film(facing, 1.7).mul(1.1).add(0.25);
     const surface = mirror
       .mul(fresnel)
@@ -170,7 +172,7 @@ export function makeCore(inputs: CoreInputs, colour: string): Mesh {
 
     const solidZ = perspectiveDepthToViewZ(inputs.depth.sample(screenUV).r, cameraNear, cameraFar);
     const clear = positionView.z.sub(solidZ).mul(6).add(0.5).clamp(0, 1);
-    const solidity = smoothstep(0, fwidth(facing).mul(2.5).clamp(0.1, 0.45), facing).mul(clear);
+    const solidity = smoothstep(0, fwidth(facing).mul(2.5).clamp(0.2, 0.5), facing).mul(clear);
     return vec4(colourNode.mul(solidity), solidity);
   });
 

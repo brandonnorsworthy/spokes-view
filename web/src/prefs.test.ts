@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { initialThreeD, loadPrefs, persistThreeD, savePrefs, viewFrom, type Prefs } from "./prefs";
+import {
+  initialTheme,
+  initialThreeD,
+  loadPrefs,
+  persistTheme,
+  persistThreeD,
+  savePrefs,
+  viewFrom,
+  type Prefs,
+} from "./prefs";
 
 function stubStorage(impl: Partial<Storage>) {
   vi.stubGlobal("localStorage", impl);
@@ -113,5 +122,16 @@ describe("the 3D choice", () => {
     savePrefs(OFF);
     expect(initialThreeD("")).toBe(true);
     expect(initialThreeD("?3d=0")).toBe(false);
+  });
+
+  it("keeps the globe's theme, and leaves the default and unknown ones out of the URL", () => {
+    const at = page("?3d=1&3d-theme=gone");
+    expect(initialTheme()).toBe("black-hole");
+    persistTheme("other", true);
+    expect(at.search).toBe("?3d=1&3d-theme=other");
+    persistTheme("other", false);
+    expect(at.search).toBe("?3d=1");
+    persistTheme("black-hole", true);
+    expect(at.search).toBe("?3d=1");
   });
 });

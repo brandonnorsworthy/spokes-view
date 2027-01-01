@@ -34,22 +34,39 @@ export interface LabelWish {
   always: boolean;
   /** Its node is on the far side: drawn fainter. */
   far?: boolean;
+  /** Other places it may go, best first, when its own is taken. */
+  spots?: readonly { x: number; y: number }[];
 }
 
-/** The labels that fit: best ranked first, none over another, at most `most` besides `always`. */
-export function placeLabels(wishes: readonly LabelWish[], most: number): LabelWish[] {
+/** A label's place: its middle and its size. */
+type Box = Pick<LabelWish, "x" | "y" | "width" | "height">;
+
+const touching = (a: Box, b: Box): boolean =>
+  Math.abs(a.x - b.x) < (a.width + b.width) / 2 + 8 &&
+  Math.abs(a.y - b.y) < (a.height + b.height) / 2 + 5;
+
+/**
+ * The labels that fit: best ranked first, none over another, at most `most` besides `always`. Those
+ * on the far side also stay off `core`, which lies in front of them.
+ */
+export function placeLabels(
+  wishes: readonly LabelWish[],
+  most: number,
+  core: Box | null = null,
+): LabelWish[] {
   const out: LabelWish[] = [];
   for (const w of [...wishes].sort((a, b) => a.rank - b.rank)) {
-    if (!w.always) {
-      if (out.length >= most) continue;
-      const hit = out.some(
-        (o) =>
-          Math.abs(o.x - w.x) < (o.width + w.width) / 2 + 8 &&
-          Math.abs(o.y - w.y) < (o.height + w.height) / 2 + 5,
-      );
-      if (hit) continue;
+    if (w.always) {
+      out.push(w);
+      continue;
     }
-    out.push(w);
+    if (out.length >= most) continue;
+    const free = [{ x: w.x, y: w.y }, ...(w.spots ?? [])].find((spot) => {
+      const box = { ...spot, width: w.width, height: w.height };
+      if (w.far && core && touching(box, core)) return false;
+      return !out.some((o) => touching(o, box));
+    });
+    if (free) out.push({ ...w, ...free });
   }
   return out;
 }

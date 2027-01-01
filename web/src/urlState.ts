@@ -53,6 +53,15 @@ export function withThreeD(params: URLSearchParams, on: boolean): void {
   else params.delete(THREE_D_PARAM);
 }
 
+/** URL parameter for the globe's theme. */
+export const THEME_PARAM = "3d-theme";
+
+/** Writes the globe's theme into `params`; the default (null) is left out. */
+export function withTheme(params: URLSearchParams, theme: string | null): void {
+  if (theme === null) params.delete(THEME_PARAM);
+  else params.set(THEME_PARAM, theme);
+}
+
 /** The tree page on `server`, carrying the current Show switches and "Only what's next". */
 export function treeUrl(server: string, show?: Shown, next?: boolean): string {
   const q = new URLSearchParams({ server });

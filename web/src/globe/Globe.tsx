@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent,
   type ReactElement,
 } from "react";
@@ -13,16 +14,18 @@ import { docKindsOf } from "../DocIndicators";
 import { docIndicatorLabel } from "../docs";
 import { clip, isAlert, isClosed, isEpic, markers, spokeId, STATUS_LABEL } from "../format";
 import type { Glow, GraphProps } from "../Graph";
+import { progressOf, treeProgress } from "../progress";
 import type { Layout } from "../layout";
 import { anchorOf, drawnLinks, selectedLinks } from "../linkGeometry";
-import { ROOT_ID, type Store } from "../treeStore";
+import { knownChildren, ROOT_ID, type Store } from "../treeStore";
 import type { ViewNode } from "../types";
-import { Engine } from "./engine";
+import { Engine, type Dress } from "./engine";
 import { listen } from "./gestures";
 import "./globe.css";
 import type { LabelText } from "./labels";
 import { layoutGlobe } from "./layout3d";
 import type { Level, Quality } from "./quality";
+import { modeFor, themeEntry, type Mode } from "./themes";
 import type { GlobeColours, GlobeLink, NodeLook } from "./world";
 
 export interface GlobeProps extends Pick<
@@ -51,17 +54,21 @@ export interface GlobeProps extends Pick<
   /** Something covers the globe: it stays as it is and stops drawing. */
   covered: boolean;
   quality: Quality;
+  /** A theme's id. */
+  theme: string;
   /** The level in use: what Auto has picked, or the chosen one. */
   onLevel: (level: Level) => void;
   onFail: (reason: string) => void;
 }
 
+const LIGHT = "(prefers-color-scheme: light)";
+const NO_THEME = "This 3D theme could not be loaded, so the tree went back to 2D.";
 const MOST_LABELS = 30;
 const MOST_LABELS_PHONE = 12;
 /** On a phone the details sheet covers all but this part of the globe. */
 const PHONE_ROOM = 0.38;
 
-/** Reads the globe's own (always dark) palette from its element. */
+/** Reads the globe's own palette from its element. */
 function palette(el: HTMLElement): { of: (name: string) => string; scene: GlobeColours } {
   const style = getComputedStyle(el);
   const of = (name: string): string => style.getPropertyValue(name).trim() || "#ffffff";
@@ -73,6 +80,7 @@ function palette(el: HTMLElement): { of: (name: string) => string; scene: GlobeC
       focus: of("--focus"),
       related: of("--accent"),
       blocks: of("--alert"),
+      done: of("--done"),
     },
   };
 }
@@ -92,11 +100,34 @@ function glowOf(n: ViewNode, today: string): number {
   return n.kind === "area" ? 0.4 : 0.14;
 }
 
-/** Areas have rings, epics are cut stones, other parents metal balls; a single to-do is a star. */
+/** What a theme tells apart: areas, epics, other parents and single to-dos. */
 function formOf(n: ViewNode): NodeLook["form"] {
   if (n.kind === "area") return "area";
   if (isEpic(n)) return "gem";
   return n.child_count > 0 ? "sphere" : "star";
+}
+
+/**
+ * How much of a node is done, where the 2D map draws it as a ring: on parents other than epics and
+ * top-level areas. The core's ring is for everything beneath it.
+ */
+function ringOf(n: ViewNode, store: Store, rootId: number): number | null {
+  if (n.id === rootId) return treeProgress(rootId, store);
+  const parent = n.child_count > 0 || knownChildren(store, n.id).length > 0;
+  if (!parent || isEpic(n) || (n.kind === "area" && n.parent === rootId)) return null;
+  return progressOf(n, store);
+}
+
+/** The page's own mode, as it changes. */
+function usePageMode(): Mode {
+  const [light, setLight] = useState(() => window.matchMedia(LIGHT).matches);
+  useEffect(() => {
+    const query = window.matchMedia(LIGHT);
+    const read = () => setLight(query.matches);
+    query.addEventListener("change", read);
+    return () => query.removeEventListener("change", read);
+  }, []);
+  return light ? "light" : "dark";
 }
 
 /** What a screen reader hears for a node: the same words as on the 2D map. */
@@ -162,7 +193,6 @@ export default function Globe(props: GlobeProps): ReactElement {
     const made = new Engine({
       stage: stage.current,
       overlay: overlay.current,
-      colours: palette(el).scene,
       onFail: (reason) => latest.current.onFail(reason),
       onReady: () => el.classList.add("ready"),
       quality: latest.current.quality,
@@ -193,6 +223,26 @@ export default function Globe(props: GlobeProps): ReactElement {
     };
   }, []);
 
+  // ---- the theme, whose code comes only when it is chosen ----
+  const entry = themeEntry(props.theme);
+  const mode = modeFor(entry, usePageMode());
+  const [worn, setWorn] = useState<Omit<Dress, "colours"> | null>(null);
+  useEffect(() => {
+    let live = true;
+    entry.load().then(
+      ({ theme }) => live && setWorn({ theme, mode }),
+      () => live && latest.current.onFail(NO_THEME),
+    );
+    return () => {
+      live = false;
+    };
+  }, [entry, mode]);
+  // After the page has the theme's colours, which are read from it here.
+  useEffect(() => {
+    if (worn && box.current)
+      engine.current?.setTheme({ ...worn, colours: palette(box.current).scene });
+  }, [worn]);
+
   // ---- what it shows ----
   const today = store.meta?.today ?? "";
   const colourOf = useColourOf(props, today);
@@ -207,15 +257,20 @@ export default function Globe(props: GlobeProps): ReactElement {
     const look = (id: number): NodeLook => {
       const n = store.nodes.get(id);
       return n
-        ? { colour: colours.of(colourOf(n)), glow: glowOf(n, today), form: formOf(n) }
-        : { colour: colours.of("--accent"), glow: 0, form: "star" };
+        ? {
+            colour: colours.of(colourOf(n)),
+            glow: glowOf(n, today),
+            form: formOf(n),
+            progress: ringOf(n, store, rootId),
+          }
+        : { colour: colours.of("--accent"), glow: 0, form: "star", progress: null };
     };
     engine.current?.setTree({
       layout: globe ?? { nodes: [], byId: new Map(), radius: 0 },
       shown,
       look,
     });
-  }, [globe, shown, store, colourOf, today]);
+  }, [globe, shown, store, colourOf, today, rootId, worn]);
 
   const links = useMemo<{ lines: GlobeLink[]; tags: Map<number, LabelText> }>(() => {
     const own = selected === null ? [] : selectedLinks(store.nodes.get(selected), layout);
@@ -308,7 +363,13 @@ export default function Globe(props: GlobeProps): ReactElement {
   }, [linksRequest, layout, store, compact]);
 
   return (
-    <div className="globe" ref={box} inert={covered}>
+    <div
+      className="globe"
+      ref={box}
+      inert={covered}
+      data-mode={worn?.mode ?? mode}
+      style={worn?.theme.css?.[worn.mode]}
+    >
       <div className="globe-stage" ref={stage} />
       <div className="globe-labels" ref={overlay} aria-hidden="true" />
       <NodeList

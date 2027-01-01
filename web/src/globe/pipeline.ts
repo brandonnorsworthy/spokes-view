@@ -2,7 +2,6 @@
 // reflections, smoothed over time; then glass, lines and stars over them; then bloom, tone mapping
 // and enlarging. The level decides which of these are in it.
 import {
-  ACESFilmicToneMapping,
   PCFShadowMap,
   RenderPipeline,
   SRGBColorSpace,
@@ -65,6 +64,7 @@ export function buildPipeline(
   plain: boolean,
 ): GlobePipeline {
   const { scene, lineScene, camera, steadyCamera } = world;
+  const { tone, exposure, bloom: halos, grain } = world.theme.post(world.mode);
   const { temporal } = spec;
   // Without temporal smoothing nothing enlarges the picture: the canvas itself gets smaller.
   let scale = temporal ? first : 1;
@@ -164,30 +164,38 @@ export function buildPipeline(
     colour = vec4(resolved).rgb;
   }
 
+  // The theme's own picture, such as clouds, at its own resolution.
+  const { layer } = world;
+  if (layer) {
+    const drawn = keep(pass(layer.scene, steadyCamera, { depthBuffer: false, samples: 0 }));
+    resize.push((s) => drawn.setResolutionScale(s * layer.part));
+    colour = layer.compose(colour, drawn.getTextureNode());
+  }
+
   // Glass, lines and stars come after it, so they never smear or disturb what it reads.
   const air = keep(pass(lineScene, steadyCamera, { depthBuffer: false, samples: 0 }));
   resize.push((s) => air.setResolutionScale(s));
   const over = air.getTextureNode();
   colour = colour.mul(over.a.clamp(0, 1).oneMinus()).add(over.rgb);
 
-  if (!plain) {
+  if (!plain && halos) {
     const source = buffer(vec4(colour, 1));
-    const halo = keep(bloom(source as unknown as TextureNode, 0.3, 0.85, 1));
+    const halo = keep(
+      bloom(source as unknown as TextureNode, halos.strength, halos.radius, halos.threshold),
+    );
     colour = vec4(source).rgb.add(vec4(halo).rgb);
   }
-  let final: Node<"vec4"> = vec4(
-    renderOutput(vec4(colour, 1), ACESFilmicToneMapping, SRGBColorSpace),
-  );
+  let final: Node<"vec4"> = vec4(renderOutput(vec4(colour.mul(exposure), 1), tone, SRGBColorSpace));
   if (temporal && spec.scale < 1) {
     // FSR1 wants finished colours at the low resolution.
     const small = buffer(final);
     final = vec4(keep(fsr1(small as unknown as Node<"vec4">, 0.25)));
   }
   // Less than one step of noise hides the steps in the dark gradients.
-  const grain = interleavedGradientNoise(screenCoordinate.xy)
+  const noise = interleavedGradientNoise(screenCoordinate.xy)
     .sub(0.5)
-    .mul(1.6 / 255);
-  const pipeline = keep(new RenderPipeline(renderer, vec4(final.rgb.add(grain), 1)));
+    .mul(grain / 255);
+  const pipeline = keep(new RenderPipeline(renderer, vec4(final.rgb.add(noise), 1)));
   pipeline.outputColorTransform = false;
 
   const setScale = (next: number): void => {

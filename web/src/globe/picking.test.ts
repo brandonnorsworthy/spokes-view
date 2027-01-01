@@ -36,4 +36,21 @@ describe("placeLabels", () => {
     const all = [wish(1, 0, 1), wish(2, 100, 2), wish(3, 110, 3, true)];
     expect(placeLabels(all, 1).map((w) => w.id)).toEqual([1, 3]);
   });
+  it("moves a name to another place when its own is taken", () => {
+    const moving = {
+      ...wish(2, 20, 5),
+      spots: [
+        { x: 30, y: 0 },
+        { x: 20, y: 40 },
+      ],
+    };
+    expect(placeLabels([wish(1, 0, 1), moving], 9)).toMatchObject([{ id: 1 }, { x: 20, y: 40 }]);
+    expect(placeLabels([wish(1, 0, 1), wish(2, 20, 5)], 9)).toHaveLength(1);
+  });
+  it("keeps names of the far side off the core", () => {
+    const core = { x: 0, y: 0, width: 80, height: 80 };
+    const far = { ...wish(1, 10, 1), far: true, spots: [{ x: 10, y: 70 }] };
+    expect(placeLabels([far], 9, core)).toMatchObject([{ x: 10, y: 70 }]);
+    expect(placeLabels([{ ...far, spots: [] }], 9, core)).toEqual([]);
+  });
 });
