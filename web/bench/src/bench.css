@@ -1,0 +1,50 @@
+body {
+  margin: 0;
+  padding: 12px;
+  background: #0b0d14;
+  color: #e3e6f0;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+#stage {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  background: #000;
+}
+#hud {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  padding: 4px 10px;
+  border-bottom: 1px solid #2f3447;
+  text-align: right;
+}
+th:first-child,
+td:first-child,
+td:last-child {
+  text-align: left;
+}
+.bad {
+  color: #f7768e;
+}
+.stills {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 12px;
+}
+.stills figure {
+  margin: 0;
+}
+.stills canvas {
+  width: 100%;
+  image-rendering: pixelated;
+}
