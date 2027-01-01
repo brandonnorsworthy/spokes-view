@@ -26,12 +26,12 @@ Ask (or find out) where Spokes runs. Then pick one path.
 ```yaml
 services:
   spokes:
-    image: ghcr.io/brandonnorsworthy/spokes:0.34.0
+    image: ghcr.io/brandonnorsworthy/spokes:0.45.0
     ports: ["8787:8787"]
     volumes: ["spokes-data:/data"]
     restart: unless-stopped
   spokes-view:
-    image: ghcr.io/brandonnorsworthy/spokes-view:0.17.0
+    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.0
     ports: ["8788:8788"]
     environment:
       SPOKES_VIEW_SERVERS: "Home=http://spokes:8787"   # the service name, on the compose network
@@ -46,7 +46,7 @@ volumes:
 ```sh
 docker run -d --name spokes-view -p 8788:8788 \
   -e SPOKES_VIEW_SERVERS="Home=http://<spokes-host-ip>:<spokes-port>" \
-  ghcr.io/brandonnorsworthy/spokes-view:0.17.0
+  ghcr.io/brandonnorsworthy/spokes-view:0.26.0
 ```
 
 **C. From source** (Rust toolchain plus Node 26):
@@ -60,7 +60,7 @@ SPOKES_VIEW_SERVERS="Dev=http://127.0.0.1:8787" cargo run --release   # http://1
 
 ```sh
 curl -s http://localhost:8788/health          # ok
-curl -s http://localhost:8788/api/servers     # {"servers":[{"name":"Home","status":"ok","version":"0.34.0",...}]}
+curl -s http://localhost:8788/api/servers     # {"servers":[{"name":"Home","status":"ok","version":"0.45.0",...}]}
 curl -s http://localhost:8788/api/versions    # {"view":{"version":"0.19.1","latest":"0.19.1","status":"current"},"servers":[...],...}
 ```
 
@@ -90,7 +90,7 @@ Ports: the container listens on `8788`; map any host port to it. Spokes' contain
 | Tracked page | 0.15.0+ |
 | Agent view | 0.45.0+ |
 
-Newest pairing tested: Spokes View 0.17.0 with Spokes 0.34.0.
+Newest pairing tested: Spokes View 0.26.0 with Spokes 0.45.0.
 
 ## 5. How views map to Spokes data
 
