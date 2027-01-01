@@ -18,6 +18,24 @@ export interface ThemeEntry {
 export const THEMES: readonly [ThemeEntry, ...ThemeEntry[]] = [
   { id: "black-hole", label: "Black hole", modes: ["dark"], load: () => import("./blackHole") },
   { id: "cloud", label: "Cloud", modes: ["dark", "light"], load: () => import("./cloud") },
+  {
+    id: "glow-points",
+    label: "Glow points",
+    modes: ["dark", "light"],
+    load: () => import("./glowPoints"),
+  },
+  {
+    id: "hard-spheres",
+    label: "Hard spheres",
+    modes: ["dark", "light"],
+    load: () => import("./hardSpheres"),
+  },
+  {
+    id: "rings",
+    label: "Rings and spokes",
+    modes: ["dark", "light"],
+    load: () => import("./rings"),
+  },
 ];
 
 /** The theme called `id`, or the default when there is none (any more). */

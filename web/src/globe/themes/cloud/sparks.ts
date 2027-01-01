@@ -160,11 +160,12 @@ export class Sparks {
 
     // How much of it is done, as the 2D map draws it; only where there is room for a ring.
     const rim = r.sub(core.mul(2.5).add(3));
-    const line = exp(rim.div(core.mul(0.07).add(0.75)).pow(2).mul(-1))
-      .mul(smoothstep(2.6, 5, core))
+    const ringed = smoothstep(1.8, 3.4, core)
       .mul(part.greaterThan(-0.5).select(float(1), float(0)))
-      .mul(shown.mul(0.75).add(0.25))
+      .mul(shown.mul(0.6).add(0.4))
       .mul(lit.w.mul(0.8).oneMinus());
+    const line = exp(rim.div(core.mul(0.08).add(0.95)).pow(2).mul(-1)).mul(ringed);
+    const groove = exp(rim.div(core.mul(0.16).add(2.1)).pow(2).mul(-1)).mul(ringed);
     const turn = atan(q.x, q.y)
       .div(Math.PI * 2)
       .add(1)
@@ -184,8 +185,13 @@ export class Sparks {
         .add(hue.rgb.mul(fall).mul(power).mul(0.5))
         .mul(shown)
         .mul(lit.w.mul(0.6).oneMinus());
-      const ring = mix(hue.rgb.mul(0.3), green.mul(1.1), full).mul(line);
-      m.fragmentNode = vec4(light.add(ring), flesh.mul(shown).mul(0.35));
+      // A dark groove under the ring, so it reads on bright vapour as well.
+      const ring = mix(hue.rgb.mul(0.34), green.mul(1.25), full).mul(line);
+      const under = groove.mul(full.mul(0.25).add(0.6));
+      m.fragmentNode = vec4(
+        light.mul(under.mul(0.7).oneMinus()).add(ring),
+        flesh.mul(shown).mul(0.35).max(under),
+      );
     } else {
       // On a bright cloud a light shows by its colour: deep round a white-hot middle.
       const deep = hue.rgb.pow(vec3(1.7));

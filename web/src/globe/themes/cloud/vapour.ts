@@ -65,7 +65,7 @@ export const AIR: Record<Mode, Air> = {
     sunlight: [0.62, 0.21, 0.13],
     sky: [0.011, 0.016, 0.042],
     ground: [0.006, 0.0035, 0.011],
-    lamps: 1.15,
+    lamps: 1.5,
     dye: 0.5,
     thick: 3.4,
   },
@@ -75,8 +75,8 @@ export const AIR: Record<Mode, Air> = {
 export const SPEND: Record<Level, { part: number; steps: number; grid: number; glow: number }> = {
   low: { part: 0.34, steps: 52, grid: 96, glow: 48 },
   medium: { part: 0.4, steps: 68, grid: 128, glow: 64 },
-  high: { part: 0.5, steps: 84, grid: 160, glow: 80 },
-  ultra: { part: 0.7, steps: 112, grid: 192, glow: 96 },
+  high: { part: 0.6, steps: 96, grid: 160, glow: 80 },
+  ultra: { part: 0.8, steps: 128, grid: 192, glow: 96 },
 };
 
 /** Seconds a new cloud takes to replace the one before. */
@@ -224,7 +224,7 @@ export class Vapour {
     if (this.fresh) this.count = 0;
     else if (on.busy || this.fading > 0) this.count = Math.min(this.count, 5);
     this.count += 1;
-    const k = this.count % 16;
+    const k = this.count % 32;
     this.jitter.value.set(
       (halton(k + 1, 2) - 0.5) * this.lowPixel.value.x,
       (halton(k + 1, 3) - 0.5) * this.lowPixel.value.y,
@@ -235,8 +235,10 @@ export class Vapour {
       ? 1
       : this.fading > 0
         ? Math.max(0.05, 1 - Math.exp(-on.step * 4.5))
-        : Math.max(1 / this.count, on.busy ? 0.16 : on.drifting ? 0.07 : 0.04);
-    this.trust.value = this.fading > 0 ? 60 : on.busy ? 0.15 : 1.2;
+        : Math.max(1 / this.count, on.busy ? 0.16 : on.drifting ? 0.05 : 1 / 96);
+    // At rest nothing old is wrong, and bounds taken from a few rough pixels would only print them.
+    const still = !on.busy && this.count > 8;
+    this.trust.value = this.fading > 0 || (still && !on.drifting) ? 60 : on.busy ? 0.3 : 3;
     this.fresh = false;
     this.fading = Math.max(0, this.fading - on.step);
 
@@ -382,7 +384,7 @@ export class Vapour {
       const haze0 = eye.length().sub(half.mul(0.8)).toVar();
 
       If(inside.greaterThan(0).and(this.there.greaterThan(0.5)), () => {
-        t.addAssign(shake.mul(0.16));
+        t.addAssign(shake.mul(0.24));
         Loop(this.steps, () => {
           If(t.greaterThan(end).or(clear.lessThan(0.012)), () => {
             Break();
@@ -426,10 +428,14 @@ export class Vapour {
                 .mul(open)
                 .add(c3(air.ground).mul(shape.b.oneMinus().mul(0.5).add(0.5)));
               // Among the clouds the lamps would flood everything: they light what is near them.
-              const lamps = lamp
-                .mul(dark ? peak.mul(1.9).add(0.02).min(1.7) : float(1))
+              // Where there are many the light rolls off, and the folds keep their shade in it.
+              const sum = dark ? peak.mul(peak.mul(3).add(0.02)) : peak.mul(1.3);
+              const fold = relief.mul(0.75).add(shape.b.mul(0.35)).add(0.06);
+              const lamps = hue
+                .mul(sum.div(sum.mul(dark ? 1.15 : 0.6).add(1)))
+                .mul(mix(vec3(1), hue, smoothstep(0.3, 1.3, peak).mul(0.6)))
                 .mul(air.lamps)
-                .mul(mix(float(1), relief.mul(1.1).add(0.1), bare));
+                .mul(mix(float(1), fold, bare.max(smoothstep(0.15, 0.7, peak))));
               const lit = sunny
                 .mul(mix(vec3(1), hue, air.dye * 0.35))
                 .add(shade.mul(mix(vec3(1), hue.mul(1.25), air.dye * 1.5)))
@@ -449,7 +455,8 @@ export class Vapour {
             });
             t.addAssign(stride);
           }).Else(() => {
-            t.addAssign(leap.max(stride));
+            // Uneven leaps, so that no two rays meet a bank at the same steps.
+            t.addAssign(leap.mul(shake.mul(0.3).add(0.7)).max(stride));
           });
         });
       });
@@ -488,7 +495,7 @@ export class Vapour {
         p.dot(sight.up0).div(z).div(sight.lens.y).mul(-0.5).add(0.5),
       ).toVar();
       // While a new cloud comes in, anything goes.
-      const spread = most.sub(least).mul(this.trust).add(this.trust.sub(2).max(0));
+      const spread = most.sub(least).mul(this.trust).add(this.trust.sub(3).max(0));
       const before = this.old.sample(was).clamp(least.sub(spread), most.add(spread));
       const gone = was.x
         .lessThan(0)

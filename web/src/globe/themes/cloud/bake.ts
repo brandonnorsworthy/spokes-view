@@ -176,8 +176,12 @@ export function bake(
     shape[k * 4 + 2] = 255 * Math.exp(-(open[k] as number) * 0.34);
     shape[k * 4 + 3] = ((far[k] as number) / FAR) * 255;
   }
-  for (let k = 0; k < m ** 3; k++)
+  for (let k = 0; k < m ** 3; k++) {
+    // Many lamps together roll off as one, so they never lose their colour to a clip.
+    const peak = Math.max(...light.subarray(k * 3, k * 3 + 3));
+    const kept = 1 / (1 + peak * 0.5);
     for (let c = 0; c < 3; c++)
-      glow[k * 4 + c] = Math.min(255, 255 * Math.sqrt((light[k * 3 + c] as number) * 0.5));
+      glow[k * 4 + c] = 255 * Math.sqrt((light[k * 3 + c] as number) * kept * 0.5);
+  }
   return { shape, glow };
 }
