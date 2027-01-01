@@ -16,8 +16,8 @@ export interface ThemeEntry {
 
 /** The first one is the default. */
 export const THEMES: readonly [ThemeEntry, ...ThemeEntry[]] = [
-  { id: "black-hole", label: "Black hole", modes: ["dark"], load: () => import("./blackHole") },
   { id: "cloud", label: "Cloud", modes: ["dark", "light"], load: () => import("./cloud") },
+  { id: "black-hole", label: "Black hole", modes: ["dark"], load: () => import("./blackHole") },
   {
     id: "glow-points",
     label: "Glow points",
