@@ -1,5 +1,15 @@
 import type { Shown } from "./types";
-import { nextFrom, NEXT_PARAM, replaceQuery, shownFrom, withNext, withShown } from "./urlState";
+import {
+  nextFrom,
+  NEXT_PARAM,
+  replaceQuery,
+  shownFrom,
+  THREE_D_PARAM,
+  threeDFrom,
+  withNext,
+  withShown,
+  withThreeD,
+} from "./urlState";
 
 /** The view switches every page shares: Show done / Show dropped and "Only what's next". */
 export interface Prefs {
@@ -8,6 +18,8 @@ export interface Prefs {
 }
 
 const KEY = "spokes-view.prefs";
+/** Kept apart from `KEY`: only the tree page has a 3D globe, and every page saves the others. */
+const THREE_D_KEY = "spokes-view.3d";
 
 /**
  * Saved view preferences; any storage or parse failure yields the defaults. The older single
@@ -69,4 +81,25 @@ export function persistView(view: Prefs): void {
     withShown(p, view.shown);
     withNext(p, view.nextOnly);
   });
+}
+
+/** Whether the tree opens as the 3D globe: the URL wins when it says so, else the saved choice. */
+export function initialThreeD(search: string = window.location.search): boolean {
+  if (new URLSearchParams(search).has(THREE_D_PARAM)) return threeDFrom(search);
+  try {
+    return localStorage.getItem(THREE_D_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers the 3D choice in storage and in the current URL (no history entry). */
+export function persistThreeD(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(THREE_D_KEY, "1");
+    else localStorage.removeItem(THREE_D_KEY);
+  } catch {
+    // Storage may be disabled; the URL still carries the choice.
+  }
+  replaceQuery((p) => withThreeD(p, on));
 }

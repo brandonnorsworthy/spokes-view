@@ -50,6 +50,7 @@ export interface SidebarProps {
   onToggleDropped: () => void;
   nextOnly: boolean;
   onToggleNext: () => void;
+  threeD?: ThreeDSwitch;
   /** The server picker. */
   server: ReactNode;
   /** The current server's name, for the phone caption ("Home · updated 4:12 PM"). */
@@ -170,23 +171,38 @@ function SwitchRow({
   label,
   checked,
   onToggle,
+  problem = null,
 }: {
   label: string;
   checked: boolean;
   onToggle: () => void;
+  /** Why it cannot be turned on; it is then greyed out. */
+  problem?: string | null;
 }): ReactElement {
   return (
-    <label className="side-switch">
-      <span>{label}</span>
+    <label className={`side-switch ${problem ? "off" : ""}`}>
+      <span>
+        {label}
+        {problem && <small className="side-switch-why">{problem}</small>}
+      </span>
       <input
         type="checkbox"
         role="switch"
         className="switch"
         checked={checked}
+        disabled={problem !== null}
         onChange={onToggle}
       />
     </label>
   );
+}
+
+/** The 3D globe's switch, on the tree page only. */
+export interface ThreeDSwitch {
+  on: boolean;
+  /** Why this browser cannot show it, or null. */
+  problem: string | null;
+  onToggle: () => void;
 }
 
 export interface ShowSwitchesProps {
@@ -195,6 +211,7 @@ export interface ShowSwitchesProps {
   onToggleDropped: () => void;
   nextOnly: boolean;
   onToggleNext: () => void;
+  threeD?: ThreeDSwitch | undefined;
 }
 
 /** The Show switches, in the sidebar and the phone's filter sheet. */
@@ -204,12 +221,21 @@ export function ShowSwitches({
   onToggleDropped,
   nextOnly,
   onToggleNext,
+  threeD,
 }: ShowSwitchesProps): ReactElement {
   return (
     <>
       <SwitchRow label="Show done" checked={shown.done} onToggle={onToggleDone} />
       <SwitchRow label="Show dropped" checked={shown.dropped} onToggle={onToggleDropped} />
       <SwitchRow label="Only what's next" checked={nextOnly} onToggle={onToggleNext} />
+      {threeD && (
+        <SwitchRow
+          label="3D globe"
+          checked={threeD.on}
+          onToggle={threeD.onToggle}
+          problem={threeD.problem}
+        />
+      )}
     </>
   );
 }
@@ -257,6 +283,7 @@ export function Sidebar({
   onToggleDropped,
   nextOnly,
   onToggleNext,
+  threeD,
   server,
   serverName,
   refresh,
@@ -319,6 +346,7 @@ export function Sidebar({
           onToggleDropped={onToggleDropped}
           nextOnly={nextOnly}
           onToggleNext={onToggleNext}
+          threeD={threeD}
         />
       </section>
 
