@@ -35,9 +35,11 @@ import { Legend } from "./Legend";
 import { copyActions, docActions, NodeActions } from "./NodeActions";
 import { nextOnlyKeep } from "./nextOnly";
 import {
+  initialMotion,
   initialTheme,
   initialThreeD,
   initialView,
+  persistMotion,
   persistTheme,
   persistThreeD,
   persistView,
@@ -71,6 +73,7 @@ import {
   rooted,
   type Store,
 } from "./treeStore";
+import { useMediaQuery } from "./useMediaQuery";
 import type { Crumb, NodeLink, SearchHit, ServerEntry, Shown, TreeResponse } from "./types";
 
 /** three.js and the 3D globe: fetched only when 3D is turned on. */
@@ -227,6 +230,10 @@ export function App(): ReactElement {
   /** Why 3D is not showing although it was asked for. */
   const [quality, setQuality] = useState(loadQuality);
   const [theme, setTheme] = useState(initialTheme);
+  /** Null until chosen: then the system's setting counts. */
+  const [motionChoice, setMotionChoice] = useState(initialMotion);
+  const still = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const motion = motionChoice ?? !still;
   const [level, setLevel] = useState<Level | null>(null);
   const [threeDNote, setThreeDNote] = useState(opening.note);
   /** Undefined until the browser has been checked. */
@@ -303,6 +310,7 @@ export function App(): ReactElement {
   }, [shown, nextOnly]);
   useEffect(() => persistThreeD(threeD), [threeD]);
   useEffect(() => persistTheme(theme, threeD), [theme, threeD]);
+  useEffect(() => persistMotion(motionChoice, threeD), [motionChoice, threeD]);
   // The check opens a graphics context, so it waits until the page is up.
   useEffect(() => {
     if (opening.note === CRASHED) markStarting(false);
@@ -1308,6 +1316,7 @@ export function App(): ReactElement {
                 covered={body !== null}
                 quality={quality}
                 theme={theme}
+                motion={motion}
                 onLevel={setLevel}
                 onFail={leaveThreeD}
               />
@@ -1437,6 +1446,8 @@ export function App(): ReactElement {
             },
             theme,
             onTheme: setTheme,
+            motion,
+            onMotion: setMotionChoice,
             level,
           },
           serverName: server,

@@ -11,7 +11,7 @@ const lines: LineStyle = {
   strength: ({ across, along, length, depth, own, time }, link) => {
     const thread = exp(across.mul(across).mul(-3.2));
     // From afar many threads share each pixel, so each gives less.
-    const far = float(9).div(depth.max(9)).pow(1.1);
+    const far = float(15).div(depth.max(15)).pow(1.1);
     const fall = link ? float(1) : mix(float(0.16), float(0.62), along.oneMinus().pow(1.4));
     // One small pulse on each, each at its own time.
     const at = fract(time.mul(0.16).add(own)).mul(1.3).sub(0.15);

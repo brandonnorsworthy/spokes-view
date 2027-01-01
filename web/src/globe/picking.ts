@@ -46,8 +46,8 @@ const touching = (a: Box, b: Box): boolean =>
   Math.abs(a.y - b.y) < (a.height + b.height) / 2 + 5;
 
 /**
- * The labels that fit: best ranked first, none over another, at most `most` besides `always`. Those
- * on the far side also stay off `core`, which lies in front of them.
+ * The labels that fit: best ranked first, none over another, at most `most` besides `always`. They
+ * keep off `core` where they can; those on the far side, which it lies in front of, always do.
  */
 export function placeLabels(
   wishes: readonly LabelWish[],
@@ -61,12 +61,13 @@ export function placeLabels(
       continue;
     }
     if (out.length >= most) continue;
-    const free = [{ x: w.x, y: w.y }, ...(w.spots ?? [])].find((spot) => {
-      const box = { ...spot, width: w.width, height: w.height };
-      if (w.far && core && touching(box, core)) return false;
-      return !out.some((o) => touching(o, box));
-    });
-    if (free) out.push({ ...w, ...free });
+    const size = { width: w.width, height: w.height };
+    const free = [{ x: w.x, y: w.y }, ...(w.spots ?? [])].filter(
+      (spot) => !out.some((o) => touching(o, { ...spot, ...size })),
+    );
+    const clear = core ? free.find((spot) => !touching(core, { ...spot, ...size })) : free[0];
+    const place = clear ?? (w.far ? undefined : free[0]);
+    if (place) out.push({ ...w, ...place });
   }
   return out;
 }

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  initialMotion,
   initialTheme,
   initialThreeD,
   loadPrefs,
+  persistMotion,
   persistTheme,
   persistThreeD,
   savePrefs,
@@ -133,5 +135,18 @@ describe("the 3D choice", () => {
     expect(at.search).toBe("?3d=1");
     persistTheme("black-hole", true);
     expect(at.search).toBe("?3d=1");
+  });
+
+  it("keeps the globe's motion only once it was chosen", () => {
+    const at = page("?3d=1");
+    expect(initialMotion()).toBeNull();
+    persistMotion(null, true);
+    expect(at.search).toBe("?3d=1");
+    persistMotion(true, true);
+    expect(at.search).toBe("?3d=1&3d-motion=on");
+    persistMotion(true, false);
+    expect(at.search).toBe("?3d=1");
+    expect(initialMotion()).toBe(true);
+    expect(initialMotion("?3d-motion=off")).toBe(false);
   });
 });

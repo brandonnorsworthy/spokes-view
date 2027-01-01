@@ -14,6 +14,7 @@ import {
   diffuseColor,
   float,
   interleavedGradientNoise,
+  luminance,
   metalness,
   mix,
   mrt,
@@ -25,6 +26,7 @@ import {
   rtt,
   sample,
   screenCoordinate,
+  smoothstep,
   vec3,
   vec4,
   velocity,
@@ -55,7 +57,8 @@ interface Jittered {
   setViewOffset: (width: number, height: number) => void;
 }
 
-const SETTLE = 24;
+/** Each frame counts for a twentieth, so by now the first, rough one has all but gone. */
+const SETTLE = 64;
 
 /** `plain` is for software rendering in tests: no smoothing, no bloom. */
 export function buildPipeline(
@@ -118,11 +121,14 @@ export function buildPipeline(
     const there = depth.r.lessThan(1).select(float(1), float(0));
     const normal = sample<"vec3">((uv) => surface.sample(uv).rgb);
 
+    // What gives off light is not darkened by the things near it, and noise would show there most.
+    const unlit = smoothstep(0.04, 0.35, luminance(sceneColour.rgb)).oneMinus().mul(there);
+
     if (spec.ao) {
       const shade = sized(ao(depth, normal, camera), 0.5);
       shade.radius.value = 0.7;
       shade.useTemporalFiltering = temporal;
-      colour = colour.mul(mix(float(1), shade.getTextureNode().r, there));
+      colour = colour.mul(mix(float(1), shade.getTextureNode().r, unlit));
     }
     if (painted) {
       const paint = solid.getTextureNode("albedo");
@@ -133,13 +139,14 @@ export function buildPipeline(
         bounce.radius.value = 6;
         bounce.giIntensity.value = 8;
         bounce.useTemporalFiltering = temporal;
-        const shade = mix(float(1), bounce.getAONode().r, there);
+        const shade = mix(float(1), bounce.getAONode().r, unlit);
         colour = colour.mul(vec3(shade)).add(paint.rgb.mul(bounce.getGINode().rgb).mul(there));
       }
       if (spec.reflections !== null) {
         const mirror = sized(
           ssr(sceneColour, depth, normal, {
-            roughnessNode: surface.a,
+            // Never quite sharp: at this resolution a sharp one comes out in blocks.
+            roughnessNode: surface.a.max(0.4),
             metalnessNode: paint.a,
             reflectNonMetals: true,
             camera,
@@ -152,7 +159,10 @@ export function buildPipeline(
         const f0 = mix(vec3(0.04), paint.rgb, paint.a);
         const grazing = surface.z.clamp(0, 1).oneMinus().pow(5);
         const fresnel = f0.add(f0.oneMinus().mul(grazing));
-        colour = colour.add(mirror.getTextureNode().rgb.mul(fresnel).mul(there));
+        // Where a surface turns away the rays run along it and mostly find itself, or what is
+        // hidden behind it: the room's own reflection is the better answer there.
+        const sure = smoothstep(0.3, 0.65, surface.z);
+        colour = colour.add(mirror.getTextureNode().rgb.mul(fresnel).mul(sure).mul(there));
       }
     }
   }

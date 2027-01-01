@@ -19,13 +19,14 @@ import type { Layout } from "../layout";
 import { anchorOf, drawnLinks, selectedLinks } from "../linkGeometry";
 import { knownChildren, ROOT_ID, type Store } from "../treeStore";
 import type { ViewNode } from "../types";
+import { useMediaQuery } from "../useMediaQuery";
 import { Engine, type Dress } from "./engine";
 import { listen } from "./gestures";
 import "./globe.css";
 import type { LabelText } from "./labels";
 import { layoutGlobe } from "./layout3d";
 import type { Level, Quality } from "./quality";
-import { modeFor, themeEntry, type Mode } from "./themes";
+import { modeFor, themeEntry } from "./themes";
 import type { GlobeColours, GlobeLink, NodeLook } from "./world";
 
 export interface GlobeProps extends Pick<
@@ -54,6 +55,8 @@ export interface GlobeProps extends Pick<
   /** Something covers the globe: it stays as it is and stops drawing. */
   covered: boolean;
   quality: Quality;
+  /** Whether things glide and pulse. */
+  motion: boolean;
   /** A theme's id. */
   theme: string;
   /** The level in use: what Auto has picked, or the chosen one. */
@@ -116,18 +119,6 @@ function ringOf(n: ViewNode, store: Store, rootId: number): number | null {
   const parent = n.child_count > 0 || knownChildren(store, n.id).length > 0;
   if (!parent || isEpic(n) || (n.kind === "area" && n.parent === rootId)) return null;
   return progressOf(n, store);
-}
-
-/** The page's own mode, as it changes. */
-function usePageMode(): Mode {
-  const [light, setLight] = useState(() => window.matchMedia(LIGHT).matches);
-  useEffect(() => {
-    const query = window.matchMedia(LIGHT);
-    const read = () => setLight(query.matches);
-    query.addEventListener("change", read);
-    return () => query.removeEventListener("change", read);
-  }, []);
-  return light ? "light" : "dark";
 }
 
 /** What a screen reader hears for a node: the same words as on the 2D map. */
@@ -196,6 +187,7 @@ export default function Globe(props: GlobeProps): ReactElement {
       onFail: (reason) => latest.current.onFail(reason),
       onReady: () => el.classList.add("ready"),
       quality: latest.current.quality,
+      motion: latest.current.motion,
       compact: latest.current.compact,
       onLevel: (level) => latest.current.onLevel(level),
     });
@@ -225,7 +217,7 @@ export default function Globe(props: GlobeProps): ReactElement {
 
   // ---- the theme, whose code comes only when it is chosen ----
   const entry = themeEntry(props.theme);
-  const mode = modeFor(entry, usePageMode());
+  const mode = modeFor(entry, useMediaQuery(LIGHT) ? "light" : "dark");
   const [worn, setWorn] = useState<Omit<Dress, "colours"> | null>(null);
   useEffect(() => {
     let live = true;
@@ -312,8 +304,9 @@ export default function Globe(props: GlobeProps): ReactElement {
     engine.current?.setLabels(textOf, links.tags);
   }, [store, expanded, loading, colourOf, rootId, today, links]);
 
-  const { compact, dimOutside, covered, highlight, quality } = props;
+  const { compact, dimOutside, covered, highlight, quality, motion } = props;
   useEffect(() => engine.current?.setQuality(quality), [quality]);
+  useEffect(() => engine.current?.setMotion(motion), [motion]);
   useEffect(
     () => engine.current?.setMostLabels(compact ? MOST_LABELS_PHONE : MOST_LABELS),
     [compact],
@@ -368,6 +361,7 @@ export default function Globe(props: GlobeProps): ReactElement {
       ref={box}
       inert={covered}
       data-mode={worn?.mode ?? mode}
+      data-motion={motion ? "on" : "off"}
       style={worn?.theme.css?.[worn.mode]}
     >
       <div className="globe-stage" ref={stage} />

@@ -64,7 +64,12 @@ export interface GlobeColours {
   done: string;
 }
 
-const FAR = 130;
+const FAR = 450;
+/**
+ * The largest a node gets on screen: its radius as a part of the height. Close up a to-do right in
+ * front of the camera would otherwise outgrow the branch it hangs on.
+ */
+const LARGEST: Record<Form, number> = { star: 0.026, sphere: 0.065, gem: 0.07, area: 0.1 };
 const NOTHING = new Matrix4().makeScale(0, 0, 0);
 /** At most this many nodes are drawn rounder, those over this many pixels in radius. */
 const MOST_NEAR = 64;
@@ -89,6 +94,8 @@ interface Body extends NodeState {
   shown: boolean;
   target: Vec3;
   size: number;
+  /** Its size before that limit. */
+  full: number;
   wait: number;
   colour: Color;
   form: Form;
@@ -243,6 +250,7 @@ export class World {
         shown: visible,
         target: node,
         size: 0,
+        full: 0,
         // Only the first time: later arrivals come in at once.
         wait: old.size === 0 ? node.depth * WAVE_S : 0,
         colour: new Color(),
@@ -340,7 +348,7 @@ export class World {
     this.time.value = (this.time.value + dt) % 1000;
   }
 
-  /** Moves everything on by `dt` seconds (Infinity: straight to the end). False when at rest. */
+  /** Moves everything on by `dt` seconds (Infinity: straight to the end). True if anything did. */
   step(dt: number): boolean {
     if (!this.moving) return false;
     this.refreshPath();
@@ -362,15 +370,33 @@ export class World {
       b.x = ease(b.x, b.target.x, move);
       b.y = ease(b.y, b.target.y, move);
       b.z = ease(b.z, b.target.z, move);
-      b.size = ease(b.size, b.shown ? b.node.size : 0, move);
+      b.full = ease(b.full, b.shown ? b.node.size : 0, move);
       b.hover = ease(b.hover, this.hovered === b.node.id ? 1 : 0, light);
       b.dim = ease(b.dim, this.keepBright && !this.keepBright.has(b.node.id) ? 1 : 0, light);
       b.selected = ease(b.selected, this.selectedId === b.node.id ? 1 : 0, light);
       b.path = ease(b.path, this.onPath.has(i) ? 1 : 0, light);
     });
     this.moving = left > 0;
+    this.limitSizes();
     this.write();
-    return this.moving;
+    return true;
+  }
+
+  private eye: Vec3 = { x: 0, y: 0, z: FAR };
+  /** World size of the picture's height at distance 1. */
+  private tall = 1;
+
+  /** Keeps nodes near the camera from filling the picture. True when one changed. */
+  private limitSizes(): boolean {
+    const { eye, tall } = this;
+    let changed = false;
+    this.bodies.forEach((b, i) => {
+      const away = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
+      const size = i === 0 ? b.full : Math.min(b.full, LARGEST[b.form] * tall * away);
+      if (size !== b.size) changed = true;
+      b.size = size;
+    });
+    return changed;
   }
 
   private makeRoom(): void {
@@ -464,7 +490,7 @@ export class World {
       const fan = kids.get(b.parent) ?? 1;
       const crowd = 1 / Math.sqrt(1 + (fan - 1) / 10);
       const plain = Math.max(0.16, Math.min(0.6, 0.75 * crowd * (b.node.weight > 1 ? 1.4 : 1)));
-      const there = b.node.size > 0 ? Math.min(1, b.size / b.node.size) : 0;
+      const there = b.node.size > 0 ? Math.min(1, b.full / b.node.size) : 0;
       starts.copy(lines.colour(from.node.depth === 0 ? b.colour : from.colour));
       starts.lerp(this.focus, b.path);
       ends.copy(lines.colour(b.colour)).lerp(this.focus, b.path);
@@ -558,9 +584,12 @@ export class World {
       camera.updateMatrixWorld();
     }
     this.pixel.value = pixelSize(size) / scale;
+    this.eye = eye;
+    this.tall = pixelSize(size) * size.height;
+    if (this.limitSizes()) this.write();
     this.chooseNear(eye, pixelSize(size));
     const away = Math.hypot(eye.x, eye.y, eye.z);
-    const far = Math.min(1, Math.max(0, (away - radius) / (radius * 1.2)));
+    const far = Math.min(1, Math.max(0, (away - radius) / (radius * 2)));
     const core = this.bodies[0];
     this.coreLight.value = 0.45 + 0.55 * far + (core ? core.hover * 0.5 + core.selected * 0.25 : 0);
     // Everything fades with the distance past the core's own.

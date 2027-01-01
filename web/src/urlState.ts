@@ -62,6 +62,15 @@ export function withTheme(params: URLSearchParams, theme: string | null): void {
   else params.set(THEME_PARAM, theme);
 }
 
+/** URL parameter for the globe's motion: `on` or `off`. */
+export const MOTION_PARAM = "3d-motion";
+
+/** Writes the globe's motion into `params`; null, the system's own setting, is left out. */
+export function withMotion(params: URLSearchParams, motion: boolean | null): void {
+  if (motion === null) params.delete(MOTION_PARAM);
+  else params.set(MOTION_PARAM, motion ? "on" : "off");
+}
+
 /** The tree page on `server`, carrying the current Show switches and "Only what's next". */
 export function treeUrl(server: string, show?: Shown, next?: boolean): string {
   const q = new URLSearchParams({ server });

@@ -30,13 +30,14 @@ export interface Spot {
   scale: number;
 }
 
-export const FOV = 45;
+/** Narrow, so balls near the edge of the picture stay round. */
+export const FOV = 28;
 const HALF = Math.tan((FOV * Math.PI) / 360);
 const MAX_PITCH = 1.45;
 export const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 };
-export const MIN_DISTANCE = 1;
+export const MIN_DISTANCE = 2;
 /** The camera stays outside the core's glass. */
-export const CLEAR = 2.6;
+export const CLEAR = 3.6;
 /** Backing out this far (a part of the furthest) is enough to circle the core again. */
 const HOME = 0.7;
 /** A node is looked at this far off its own line to the core, so the core is not right behind. */
@@ -102,7 +103,7 @@ export function projector(v: View, size: Size): (p: Vec3) => Spot {
 /** Distance at which a ball of `radius` round the core fills most of the picture. */
 export function fitDistance(radius: number, size: Size): number {
   const narrow = Math.min(1, size.width / Math.max(1, size.height));
-  return Math.max(7.5, (radius * 1.04) / Math.sin(Math.atan(HALF * narrow)));
+  return Math.max(12.5, (radius * 1.04) / Math.sin(Math.atan(HALF * narrow)));
 }
 
 /** The angles that bring `p` to the front; the core keeps the current ones. */
@@ -122,7 +123,7 @@ export function facing(v: View, p: Vec3): { yaw: number; pitch: number } {
 export function nodeView(v: View, p: Vec3, reach: number, lift: number): View {
   const { eye } = pose(v);
   const now = Math.hypot(eye.x - p.x, eye.y - p.y, eye.z - p.z);
-  const distance = Math.max(MIN_DISTANCE * 2, Math.min(now, reach));
+  const distance = Math.max(3.3, Math.min(now, reach));
   const core = Math.hypot(p.x, p.y, p.z) < 1e-6;
   const { yaw, pitch } = facing(v, p);
   return {
@@ -149,7 +150,7 @@ export function groupView(points: readonly Vec3[], v: View, size: Size, room: nu
     (most, p) =>
       Math.max(
         most,
-        dot(p, back) + Math.max(3, Math.abs(dot(p, right)) / wide, Math.abs(dot(p, up)) / tall),
+        dot(p, back) + Math.max(5, Math.abs(dot(p, right)) / wide, Math.abs(dot(p, up)) / tall),
       ),
     MIN_DISTANCE,
   );

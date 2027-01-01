@@ -174,15 +174,18 @@ function SwitchRow({
   checked,
   onToggle,
   problem = null,
+  under = false,
 }: {
   label: string;
   checked: boolean;
   onToggle: () => void;
   /** Why it cannot be turned on; it is then greyed out. */
   problem?: string | null;
+  /** Belongs to the switch above it. */
+  under?: boolean;
 }): ReactElement {
   return (
-    <label className={`side-switch ${problem ? "off" : ""}`}>
+    <label className={`side-switch ${problem ? "off" : ""} ${under ? "under" : ""}`}>
       <span>
         {label}
         {problem && <small className="side-switch-why">{problem}</small>}
@@ -209,6 +212,8 @@ export interface ThreeDSwitch {
   onQuality: (quality: Quality) => void;
   theme: string;
   onTheme: (theme: string) => void;
+  motion: boolean;
+  onMotion: (motion: boolean) => void;
   /** The level Auto is using, once it runs. */
   level: Level | null;
 }
@@ -246,6 +251,14 @@ export function ShowSwitches({
       )}
       {threeD?.on && THEMES.length > 1 && <ThemePicker threeD={threeD} />}
       {threeD?.on && <QualityPicker threeD={threeD} />}
+      {threeD?.on && (
+        <SwitchRow
+          label="3D motion"
+          checked={threeD.motion}
+          onToggle={() => threeD.onMotion(!threeD.motion)}
+          under
+        />
+      )}
     </>
   );
 }

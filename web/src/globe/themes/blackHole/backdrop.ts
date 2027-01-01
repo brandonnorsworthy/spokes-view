@@ -94,10 +94,10 @@ export function starField(count: number): Float32Array {
     const dust = i % 5 === 0;
     const up = roll() * 2 - 1;
     const turn = roll() * 2 * Math.PI;
-    const away = dust ? 6 + roll() * 20 : 55 + roll() * 45;
+    const away = dust ? 6 + roll() * 20 : 90 + roll() * 75;
     const flat = Math.sqrt(1 - up * up);
     // Mostly small: a few bright ones make the depth.
-    const size = dust ? 0.012 + roll() * 0.014 : 0.06 + roll() ** 6 * 0.22;
+    const size = dust ? 0.012 + roll() * 0.014 : 0.1 + roll() ** 6 * 0.36;
     out.set([Math.cos(turn) * flat * away, up * away, Math.sin(turn) * flat * away, size], i * 4);
   }
   return out;
