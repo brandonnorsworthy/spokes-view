@@ -36,6 +36,7 @@ import type { Level } from "../../quality";
 import { Bin, Pass, picture, type F, type V3 } from "../kit";
 import { FAR } from "./bake";
 import type { Baked } from "./bake.worker";
+import { MOST } from "./noise";
 import type { Sight } from "./sight";
 import type { Wells } from "./wells";
 
@@ -78,6 +79,9 @@ export const SPEND: Record<Level, { part: number; steps: number; grid: number; g
   high: { part: 0.6, steps: 96, grid: 160, glow: 80 },
   ultra: { part: 0.8, steps: 128, grid: 192, glow: 96 },
 };
+
+/** Nearer than this, as through an ordinary lens, no vapour shows. */
+const CLEAR = 0.5;
 
 /** Seconds a new cloud takes to replace the one before. */
 const FADE = 1.1;
@@ -199,17 +203,18 @@ export class Vapour {
     this.fading = FADE;
   }
 
+  /** The walk's own size may change at any time: what was built up is kept, at the full size. */
   resize(width: number, height: number, part: number): void {
     const [lw, lh] = [
       Math.max(1, Math.floor(width * part)),
       Math.max(1, Math.floor(height * part)),
     ];
-    const size = [width, height, lw, lh].join();
+    this.low.setSize(lw, lh);
+    this.lowPixel.value.set(1 / lw, 1 / lh, 0);
+    const size = [width, height].join();
     if (size === this.size) return;
     this.size = size;
-    this.low.setSize(lw, lh);
     for (const t of this.targets) t.setSize(width, height);
-    this.lowPixel.value.set(1 / lw, 1 / lh, 0);
     this.fresh = true;
   }
 
@@ -298,27 +303,55 @@ export class Vapour {
   /**
    * How thick the vapour is, from its rough shape and the billows carved into it. `bare` carves
    * deeper, so that close up clouds part into separate banks instead of turning into fog.
+   *
+   * Most of what a ray passes close up is carved away. Each billow is only looked up while there
+   * could still be vapour with the thickest ones yet to come, which changes nothing in the result.
    */
   private carved(rough: F, q: V3, close: { seen: F; bare: F } | null): F {
-    const wind = this.wind();
-    const big = this.noise.at(q.mul(0.17).add(wind));
-    const mid = this.noise.at(q.mul(0.47).sub(wind.mul(1.7)));
-    let lump: F = big.r.mul(0.5).add(mid.r.mul(0.5));
-    let base = rough;
-    if (close) {
-      const small = this.noise.at(q.mul(1.5).add(wind.mul(3)));
-      const tiny = this.noise.at(q.mul(4.3).sub(wind.mul(5)));
-      const fine = smoothstep(11, 3, close.seen);
-      const finest = smoothstep(4.5, 1.5, close.seen);
+    const some = (base: F, lump: F) => base.add(lump.mul(0.95)).greaterThan(0.75);
+    return Fn(() => {
+      const wind = this.wind();
+      const body = float(0).toVar();
+      const base = (
+        close ? mix(rough, rough.min(1), close.bare).sub(close.bare.mul(0.5)) : rough
+      ).toVar();
+      const fill = (lump: F): void => {
+        body.assign(base.sub(lump.oneMinus().mul(0.95).sub(0.2)).mul(1.55).clamp(0, 1));
+      };
       // The thinner it is the more the small billows tear at it.
-      const torn = rough.oneMinus().clamp(0, 1).mul(0.34).add(0.1).add(close.bare.mul(0.2));
-      lump = lump
-        .add(small.g.sub(0.45).mul(torn).mul(fine.mul(0.6).add(0.7)))
-        .add(tiny.g.sub(0.45).mul(torn).mul(finest).mul(0.55));
-      base = mix(rough, rough.min(1), close.bare).sub(close.bare.mul(0.5));
-    }
-    const body = base.sub(lump.oneMinus().mul(0.95).sub(0.2)).mul(1.55).clamp(0, 1);
-    return body.mul(body).mul(float(3).sub(body.mul(2)));
+      const torn = close
+        ? rough.oneMinus().clamp(0, 1).mul(0.34).add(0.1).add(close.bare.mul(0.2)).toVar()
+        : float(0);
+      const fine = close
+        ? torn.mul(smoothstep(11, 3, close.seen).mul(0.6).add(0.7)).toVar()
+        : float(0);
+      const finest = close
+        ? torn
+            .mul(smoothstep(4.5, 1.5, close.seen))
+            .mul(0.55)
+            .toVar()
+        : float(0);
+      const most = MOST.small - 0.45;
+      If(some(base, fine.add(finest).mul(most).add(MOST.big)), () => {
+        const big = this.noise.at(q.mul(0.17).add(wind)).r;
+        const mid = this.noise.at(q.mul(0.47).sub(wind.mul(1.7))).r;
+        const lump = big.mul(0.5).add(mid.mul(0.5)).toVar();
+        if (!close) {
+          fill(lump);
+          return;
+        }
+        If(some(base, lump.add(fine.add(finest).mul(most))), () => {
+          const small = this.noise.at(q.mul(1.5).add(wind.mul(3))).g;
+          lump.addAssign(small.sub(0.45).mul(fine));
+          If(finest.greaterThan(0).and(some(base, lump.add(finest.mul(most)))), () => {
+            const tiny = this.noise.at(q.mul(4.3).sub(wind.mul(5))).g;
+            lump.addAssign(tiny.sub(0.45).mul(finest));
+          });
+          fill(lump);
+        });
+      });
+      return body.mul(body).mul(float(3).sub(body.mul(2)));
+    })();
   }
 
   /** How much of a light at `p` gets through to the eye (for the vertex stage). */
@@ -386,10 +419,21 @@ export class Vapour {
 
       If(inside.greaterThan(0).and(this.there.greaterThan(0.5)), () => {
         t.addAssign(shake.mul(0.24));
+        // In the vapour the first steps are in front of where any shows: they are taken at once.
+        const stride0 = (0.05 * 84) / this.steps;
+        const spent = float(0).toVar();
+        If(this.shape.at(this.place(eye.add(dir.mul(t)))).r.greaterThan(0.02), () => {
+          spent.assign(sight.away(float(CLEAR)).sub(t).div(stride0).floor().max(0));
+          t.addAssign(spent.mul(stride0));
+        });
         Loop(this.steps, () => {
-          If(t.greaterThan(end).or(clear.lessThan(0.02)), () => {
-            Break();
-          });
+          If(
+            t.greaterThan(end).or(clear.lessThan(0.02)).or(spent.greaterThanEqual(this.steps)),
+            () => {
+              Break();
+            },
+          );
+          spent.addAssign(1);
           const p = eye.add(dir.mul(t)).toVar();
           const from = wells.from(p).toVar();
           const at = this.place(from).toVar();
@@ -403,16 +447,21 @@ export class Vapour {
             // What lies behind much vapour hardly shows: it needs fewer steps.
             .mul(clear.oneMinus().mul(1.1).add(1))
             .toVar();
-          const leap = wells.stopAt(p, shape.a.mul(this.cell).mul(FAR * 0.92)).toVar();
           If(shape.r.greaterThan(0.02).or(well.y.greaterThan(0.01)), () => {
-            const wisp = this.noise.at(from.mul(0.8).add(this.wind()));
             const bare = sight.bare(t).toVar();
-            const d = this.carved(shape.r.mul(2), from, { seen: near, bare })
-              .mul(well.x)
-              .add(well.y.mul(wisp.r.mul(1.5).add(wisp.g.mul(0.7)).sub(0.42).clamp(0.03, 1)))
-              .toVar();
+            const d = float(0).toVar();
             // Right in front of the eye there is none at all.
-            d.mulAssign(smoothstep(0.5, 3.4, near));
+            If(near.greaterThan(CLEAR), () => {
+              d.assign(this.carved(shape.r.mul(2), from, { seen: near, bare }).mul(well.x));
+              If(well.y.greaterThan(0), () => {
+                const wisp = this.noise.at(from.mul(0.8).add(this.wind()));
+                const rag = wisp.r.mul(1.5).add(wisp.g.mul(0.7)).sub(0.42).clamp(0.03, 1);
+                d.addAssign(well.y.mul(rag));
+              });
+              d.mulAssign(smoothstep(CLEAR, 3.4, near));
+              // A ray that runs out of steps ends softly: cut off, its neighbours would show as a mesh.
+              d.mulAssign(smoothstep(this.steps, this.steps * 0.88, spent));
+            });
             If(d.greaterThan(0.01), () => {
               const glow = this.glow.at(at).rgb.toVar();
               // Steeper than it was baked: bright round each light, and dark between them.
@@ -460,6 +509,7 @@ export class Vapour {
             });
             t.addAssign(stride);
           }).Else(() => {
+            const leap = wells.stopAt(p, shape.a.mul(this.cell).mul(FAR * 0.92));
             // Uneven leaps, so that no two rays meet a bank at the same steps.
             t.addAssign(leap.mul(shake.mul(0.3).add(0.7)).max(stride));
           });
