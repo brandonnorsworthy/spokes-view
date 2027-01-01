@@ -1,7 +1,6 @@
 # Build output
 /target/
 /web/dist/
-/web/dist-bench/
 /web/node_modules/
 /web/node_modules/.tmp/
 

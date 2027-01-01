@@ -70,7 +70,7 @@ services:
     restart: unless-stopped
 
   spokes-view:
-    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.0
+    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.1
     ports:
       - "8788:8788"                 # open http://localhost:8788
     environment:
@@ -92,7 +92,7 @@ docker compose up -d
 ```sh
 docker run -d --name spokes-view -p 8788:8788 \
   -e SPOKES_VIEW_SERVERS="Home=http://192.168.1.10:8787" \
-  ghcr.io/brandonnorsworthy/spokes-view:0.26.0
+  ghcr.io/brandonnorsworthy/spokes-view:0.26.1
 ```
 
 Use the Spokes machine's real address. Inside the container, `localhost` means the container itself, not your computer.
