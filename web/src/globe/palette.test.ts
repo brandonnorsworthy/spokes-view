@@ -10,11 +10,13 @@ function variables(css: string, selector: string): Map<string, string> {
 }
 
 describe("the globe's palette", () => {
-  it("is the dark theme's", () => {
-    const dark = variables(styles, ":root");
-    const own = variables(globe, ".globe");
+  const light = styles.slice(styles.indexOf("@media (prefers-color-scheme: light)"));
+  it.each([
+    ["dark", variables(styles, ":root"), variables(globe, ".globe")],
+    ["light", variables(light, ":root"), variables(globe, '.globe[data-mode="light"]')],
+  ])("is the page's in %s", (_, page, own) => {
     own.delete("--space");
     expect(own.size).toBeGreaterThan(15);
-    for (const [name, value] of own) expect([name, dark.get(name)]).toEqual([name, value]);
+    for (const [name, value] of own) expect([name, page.get(name)]).toEqual([name, value]);
   });
 });

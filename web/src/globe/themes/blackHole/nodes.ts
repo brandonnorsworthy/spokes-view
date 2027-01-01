@@ -1,5 +1,5 @@
 // How the nodes look. Colour is light here, never paint: every surface is nearly black, and what
-// shines is inside it. A new look (clouds that gather when hovered) replaces only this file.
+// shines is inside it.
 import {
   BufferGeometry,
   Float32BufferAttribute,
@@ -29,34 +29,8 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { FOV } from "./camera";
-
-/** What kind of body a node gets. */
-export type Form = "star" | "sphere" | "gem" | "area";
-
-export interface Part {
-  geometry: BufferGeometry;
-  material: Material;
-}
-
-/**
- * Per-instance attributes every style can read:
- * - `tint` (vec3): the node's colour.
- * - `state` (vec4): x glow; y hover, eased 0 to 1; z dimmed, eased 0 to 1; w selected, eased.
- * - `form` (float): 1 for a node with others beneath it, 0 for a single to-do.
- *
- * Each part has a material of its own: three ties a material to one set of instances.
- */
-export interface NodeStyle {
-  /** Single to-dos and plain parents. */
-  ball: Part;
-  /** The same with more detail, for the few near the camera. */
-  fine: Part;
-  /** Epics. */
-  gem: Part;
-  /** How much larger a node gets when it is fully hovered. */
-  hoverGrow: number;
-}
+import { FOV } from "../../camera";
+import type { NodeParts } from "../../theme";
 
 const FINE = 14;
 
@@ -87,7 +61,9 @@ const hairline = (value: Node<"float">, width: number): Node<"float"> => {
 
 function ballMaterial(): Material {
   const material = new MeshStandardNodeMaterial();
-  const parent = varying(attribute<"float">("form", "float"));
+  const form = varying(attribute<"float">("form", "float"));
+  const parent = form.clamp(0, 1);
+  const area = form.sub(1).clamp(0, 1);
   const facing = normalView.dot(positionViewDirection).clamp(0, 1);
   const on = power();
 
@@ -129,6 +105,16 @@ function ballMaterial(): Material {
     .mul(exp(p.y.abs().mul(-9)))
     .mul(on.mul(0.35).add(0.05));
 
+  // An area is a small sun of its colour where the others are dark: light without a surface.
+  const lantern = mix(deep(), tint(), 0.3)
+    .mul(
+      exp(miss.mul(-1.9))
+        .mul(0.95)
+        .add(exp(miss.mul(-9)).mul(0.7)),
+    )
+    .mul(on.mul(0.6).add(0.5))
+    .mul(area);
+
   const brushed = p.y
     .mul(173)
     .add(p.y.mul(61).sin().mul(3))
@@ -136,10 +122,14 @@ function ballMaterial(): Material {
     .sin()
     .mul(p.y.mul(97).add(p.z.mul(2)).sin());
   const metal = mix(vec3(0.11, 0.12, 0.15), tint().mul(0.2), 0.4).mul(groove.mul(0.85).oneMinus());
-  material.colorNode = metal.mul(parent);
+  material.colorNode = metal.mul(parent).mul(area.mul(0.85).oneMinus());
   material.metalnessNode = parent;
-  material.roughnessNode = mix(float(0.05), brushed.mul(0.13).add(0.24), parent);
-  material.emissiveNode = mix(star.add(haze).add(rim), seams.add(spill).add(beacon), parent);
+  material.roughnessNode = mix(float(0.05), brushed.mul(0.13).add(0.24), parent).max(area.mul(0.7));
+  material.emissiveNode = mix(
+    star.add(haze).add(rim),
+    seams.add(spill).add(beacon).mul(area.mul(0.8).oneMinus()).add(lantern),
+    parent,
+  );
   // The halves are rounded off where they meet, and the turning marks catch the light.
   const outward = cameraViewMatrix.mul(vec4(positionWorld.normalize(), 0)).xyz;
   const bevel = p.y
@@ -155,7 +145,7 @@ function ballMaterial(): Material {
 
 /** Twenty flat faces, each corner knowing how far it is from the opposite edge. */
 function gemGeometry(): BufferGeometry {
-  const g = new IcosahedronGeometry(1.12, 0);
+  const g = new IcosahedronGeometry(1, 0);
   g.deleteAttribute("uv");
   g.computeVertexNormals();
   const count = g.getAttribute("position").count;
@@ -179,21 +169,27 @@ function gemMaterial(): Material {
   const edge = corner.x.min(corner.y).min(corner.z);
   const on = power();
   const facing = normalView.dot(positionViewDirection).clamp(0, 1);
-  const line = hairline(edge, 0.014);
-  const beacon = exp(facing.oneMinus().mul(-3))
-    .mul(smoothstep(13, 5, pixels(0.22)))
-    .mul(0.8);
-  const inner = exp(edge.mul(-16)).mul(0.3).add(facing.pow(12).mul(0.05));
-  material.colorNode = mix(vec3(0.07, 0.08, 0.1), tint().mul(0.12), 0.5);
+  // Close up it is cut and lit along its edges; further off that would only be noise where many
+  // stand together, so it turns into a calm point of light.
+  const close = smoothstep(11, 30, pixels(0.3));
+  const line = hairline(edge, 0.014).mul(close);
+  const beacon = exp(facing.oneMinus().mul(-3)).mul(close.oneMinus()).mul(1.1);
+  const inner = exp(edge.mul(-16))
+    .mul(0.3)
+    .add(facing.pow(12).mul(0.05))
+    .mul(close.mul(0.8).add(0.2));
+  material.colorNode = mix(vec3(0.07, 0.08, 0.1), tint().mul(0.12), 0.5).mul(
+    close.mul(0.7).add(0.3),
+  );
   material.metalness = 1;
-  material.roughness = 0.13;
+  material.roughnessNode = mix(float(0.55), float(0.18), close);
   material.emissiveNode = mix(tint(), deep(), 0.35)
-    .mul(line.mul(on.mul(4).add(1)))
-    .add(deep().mul(inner.add(beacon)).mul(on.add(0.2)));
+    .mul(line.mul(on.mul(3).add(0.8)))
+    .add(deep().mul(inner.add(beacon)).mul(on.add(0.25)));
   return material;
 }
 
-export function darkStyle(detail: number): NodeStyle {
+export function darkNodes(detail: number): NodeParts {
   const ball = (subdivisions: number): BufferGeometry => {
     const made = new IcosahedronGeometry(1, subdivisions);
     made.deleteAttribute("uv");

@@ -2,6 +2,7 @@ import { memo, type ReactElement, type ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { QUALITIES, type Level, type Quality } from "./globe/quality";
+import { THEMES } from "./globe/themes";
 import { NudgeLine } from "./Nudge";
 import { VersionLine } from "./Versions";
 import type { Shown } from "./types";
@@ -206,6 +207,8 @@ export interface ThreeDSwitch {
   onToggle: () => void;
   quality: Quality;
   onQuality: (quality: Quality) => void;
+  theme: string;
+  onTheme: (theme: string) => void;
   /** The level Auto is using, once it runs. */
   level: Level | null;
 }
@@ -241,8 +244,24 @@ export function ShowSwitches({
           problem={threeD.problem}
         />
       )}
+      {threeD?.on && THEMES.length > 1 && <ThemePicker threeD={threeD} />}
       {threeD?.on && <QualityPicker threeD={threeD} />}
     </>
+  );
+}
+
+function ThemePicker({ threeD }: { threeD: ThreeDSwitch }): ReactElement {
+  return (
+    <label className="side-quality">
+      <span>3D theme</span>
+      <select value={threeD.theme} onChange={(e) => threeD.onTheme(e.target.value)}>
+        {THEMES.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

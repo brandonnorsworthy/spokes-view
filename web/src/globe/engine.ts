@@ -21,11 +21,12 @@ import {
 import { adapterName, isSoftware, markStarting, NO_GPU, softwareAllowed } from "./gpu";
 import { LabelLayer, labelSize, type LabelText, type Ring } from "./labels";
 import { CORE_SIZE, type Layout3d, type Vec3 } from "./layout3d";
-import { darkStyle } from "./nodeStyle";
 import { pick, placeLabels, type Drawn, type LabelWish } from "./picking";
 import { buildPipeline, type GlobePipeline } from "./pipeline";
 import { AutoQuality, FrameTimes, LEVELS, type Level, type Quality } from "./quality";
-import { SHELL, World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
+import type { GlobeTheme } from "./theme";
+import type { Mode } from "./themes";
+import { World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
 
 /** The parts of three's backends read here; its own types leave them out. */
 interface BackendHandle {
@@ -59,7 +60,6 @@ export interface EngineOptions {
   stage: HTMLElement;
   /** Where the labels go. */
   overlay: HTMLElement;
-  colours: GlobeColours;
   onFail: (reason: string) => void;
   onReady: () => void;
   quality: Quality;
@@ -67,6 +67,13 @@ export interface EngineOptions {
   compact: boolean;
   /** The level in use, when it changes. */
   onLevel: (level: Level) => void;
+}
+
+/** A theme, loaded, in one of its modes and with its colours read from the page. */
+export interface Dress {
+  theme: GlobeTheme;
+  mode: Mode;
+  colours: GlobeColours;
 }
 
 /** What `stats=1` shows and leaves on the window, over the last moving frames. */
@@ -81,6 +88,8 @@ export interface GlobeStats {
   /** The graphics card's own time, where the browser tells. */
   gpu: number | null;
   script: number;
+  /** Shapes and textures on the card, which a change of theme must not add to. */
+  held: { shapes: number; textures: number };
 }
 
 declare global {
@@ -134,6 +143,8 @@ export class Engine {
   private pointer: { x: number; y: number; label: number | null } | null = null;
   private hovered: number | null = null;
   private most = 40;
+  /** Where each name is from its node. */
+  private readonly nameAt = new Map<number, { x: number; y: number }>();
 
   private frame = 0;
   private last = 0;
@@ -144,6 +155,7 @@ export class Engine {
   private quality: Quality;
   private auto: AutoQuality;
   private level: Level | null = null;
+  private dress: Dress | null = null;
   private scale = 1;
   private software = false;
   private backend = "";
@@ -215,9 +227,29 @@ export class Engine {
     renderer.frameAutoUpdate = false;
     this.backend = handle.isWebGPUBackend ? "WebGPU" : "WebGL 2";
     this.timer = new GPUTimer(renderer);
-    this.applyQuality();
-    this.options.onReady();
+    this.start();
+  }
+
+  /** Once both the graphics card and the theme are there. */
+  private start(): void {
+    if (!this.renderer || !this.dress || this.disposed) return;
+    const first = this.world === null;
+    try {
+      this.level = null;
+      this.applyQuality();
+    } catch (e) {
+      console.error("3D globe:", e);
+      this.fail(FAILED);
+      return;
+    }
+    if (first) this.options.onReady();
     this.draw();
+  }
+
+  /** Puts a theme on, and frees everything of the one before. */
+  setTheme(dress: Dress): void {
+    this.dress = dress;
+    this.start();
   }
 
   // ---- quality ----
@@ -226,7 +258,7 @@ export class Engine {
     if (quality === this.quality) return;
     this.quality = quality;
     this.auto = new AutoQuality(this.options.compact ? "low" : "high");
-    if (!this.renderer) return;
+    if (!this.renderer || !this.dress) return;
     try {
       this.applyQuality();
     } catch (e) {
@@ -254,18 +286,18 @@ export class Engine {
     this.settle = this.pipeline?.settleFrames ?? 0;
   }
 
-  /** Makes the scene and its effects anew for a level; the camera and everything shown stay. */
+  /** Makes the scene and its effects anew for a level or theme; the camera and everything shown stay. */
   private build(level: Level): void {
-    const { renderer } = this;
-    if (!renderer) return;
+    const { renderer, dress } = this;
+    if (!renderer || !dress) return;
     const before = this.world !== null;
     this.pipeline?.dispose();
     this.world?.dispose();
-    const { colours } = this.options;
+    const { theme, mode, colours } = dress;
     // Small lights in clusters are only cheap on WebGPU.
     const clustered = this.backend === "WebGPU" ? LEVELS[level].clustered : 0;
     const spec = { ...LEVELS[level], clustered };
-    const world = new World(renderer, darkStyle(spec.detail), spec, colours);
+    const world = new World(renderer, theme, mode, spec, colours);
     this.world = world;
     this.pipeline = buildPipeline(renderer, world, spec, this.scale, this.plain);
     this.level = level;
@@ -626,6 +658,10 @@ export class Engine {
       p95: round(p95),
       gpu: card.frames > 0 ? round(card.avg) : null,
       script: round(this.scriptTimes.summary().avg),
+      held: {
+        shapes: this.renderer?.info.memory.geometries ?? 0,
+        textures: this.renderer?.info.memory.textures ?? 0,
+      },
     };
     window.__globeStats = s;
     const level = s.quality === s.level ? s.level : `${s.quality} (${s.level})`;
@@ -670,7 +706,8 @@ export class Engine {
     } else {
       for (const id of this.labels.ids()) {
         const n = byId.get(id);
-        if (n) this.labels.move(id, n.x, labelY(n));
+        const from = this.nameAt.get(id);
+        if (n && from) this.labels.move(id, n.x + from.x, n.y + from.y);
       }
     }
     const ring = (key: string, cls: string, id: number | null, room: number): Ring[] => {
@@ -696,7 +733,13 @@ export class Engine {
     const closest = height * NAME_FROM;
     // From outside the regions are enough; going in brings out the rest.
     const near = Math.min(1, Math.max(0, 1.6 - middle / (1.7 * layout.radius)));
-    const most = Math.round(this.most * (0.4 + 0.6 * near));
+    // The regions' names are the map's headings, so there is room for them in any case.
+    const regions = layout.nodes.filter((n) => n.depth === 1).length;
+    const most = Math.max(
+      Math.round(this.most * (0.4 + 0.6 * near)),
+      Math.min(this.most, regions + 1),
+    );
+    const shell = this.world?.theme.shell ?? 1;
     const wishes: LabelWish[] = [];
     for (const n of nodes) {
       const node = layout.byId.get(n.id);
@@ -710,13 +753,7 @@ export class Engine {
         // Names on the far side would only add noise, but a region's tells where it is.
         far = n.depth > middle + 1;
         if (far && node.depth > 1) continue;
-        if (node.depth > 0 && behindCore(eye, node, CORE_SIZE * SHELL)) continue;
-        // A far region's name must not lie across the core.
-        if (far && core) {
-          const room = core.r * SHELL;
-          const down = Math.abs(labelY(n) - core.y);
-          if (Math.abs(n.x - core.x) < room + 70 && down < room + 12) continue;
-        }
+        if (node.depth > 0 && behindCore(eye, node, CORE_SIZE * shell)) continue;
         if (node.depth > 1 && n.r < closest) continue;
         // A name that is already up keeps its place against an equal one.
         const held = this.labels.has(n.id) ? 1.3 : 1;
@@ -729,9 +766,26 @@ export class Engine {
       }
       const text = this.tags.get(n.id) ?? this.textOf(n.id);
       if (!text) continue;
-      wishes.push({ id: n.id, x: n.x, y: labelY(n), ...labelSize(text), rank, always, far });
+      const size = labelSize(text);
+      const all = nameSpots(n, size, node.depth === 1 && core ? core : null);
+      // The place it has now comes first, so names do not hop about while the globe turns.
+      const now = this.labels.has(n.id) ? this.nameAt.get(n.id) : undefined;
+      if (now) all.unshift({ x: n.x + now.x, y: n.y + now.y });
+      // Whole names first; one cut off by the edge only when there is no better place.
+      const edge = size.width / 2 + 2;
+      const cut = (p: { x: number }): boolean => p.x < edge || p.x > width - edge;
+      const [first, ...rest] = [...all.filter((p) => !cut(p)), ...all.filter(cut)];
+      if (first) wishes.push({ id: n.id, ...first, spots: rest, ...size, rank, always, far });
     }
-    return placeLabels(wishes, most);
+    const disc = core && 2 * core.r * shell;
+    const placed = placeLabels(wishes, most, disc ? { ...core, width: disc, height: disc } : null);
+    const nodeAt = new Map(nodes.map((n) => [n.id, n]));
+    this.nameAt.clear();
+    for (const w of placed) {
+      const n = nodeAt.get(w.id);
+      if (n) this.nameAt.set(w.id, { x: w.x - n.x, y: w.y - n.y });
+    }
+    return placed;
   }
 
   dispose(): void {
@@ -753,7 +807,29 @@ export class Engine {
   }
 }
 
-/** Names sit just under their node. */
-function labelY(n: Drawn): number {
-  return n.y + n.r + 14;
+/**
+ * Where a node's name may go, best first: under it, over it, and for a region also beside it or
+ * further out from the core, since the regions' nodes stand close round that.
+ */
+function nameSpots(
+  n: Drawn,
+  { width }: { width: number; height: number },
+  core: Drawn | null,
+): { x: number; y: number }[] {
+  const down = n.r + 14;
+  const aside = n.r + 10 + width / 2;
+  const spots = [
+    { x: n.x, y: n.y + down },
+    { x: n.x, y: n.y - down },
+  ];
+  if (!core) return spots;
+  const side = n.x < core.x ? -1 : 1;
+  const up = n.y < core.y ? -1 : 1;
+  spots.push({ x: n.x + side * aside, y: n.y }, { x: n.x - side * aside, y: n.y });
+  for (const far of [28, 52, 76])
+    spots.push(
+      { x: n.x + side * (aside + far * 0.5), y: n.y + up * far },
+      { x: n.x, y: n.y + up * (down + far) },
+    );
+  return spots;
 }

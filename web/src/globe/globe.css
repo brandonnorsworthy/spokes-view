@@ -1,6 +1,6 @@
 /* ---- the 3D globe ----
-   The scene is dark in both themes, so the globe carries the dark palette (styles.css :root)
-   itself; palette.test.ts keeps the two in step. */
+   A 3D theme may be dark on a light page, so the globe carries both of the page's palettes
+   (styles.css) itself; palette.test.ts keeps them in step. A theme may change any of these. */
 .globe {
   --space: #05070f;
   --bg: #12141c;
@@ -25,6 +25,10 @@
   --area-5: #2ac3de;
   --area-6: #c3e88d;
   --on-area: #12141c;
+  --label-bg: rgb(3 4 10 / 0.5);
+  --label-bg-area: rgb(3 4 10 / 0.62);
+  --label-glow: rgb(0 0 0);
+  --label-tone: rgb(255 255 255);
   color-scheme: dark;
   color: var(--text);
   position: absolute;
@@ -37,6 +41,36 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+.globe[data-mode="light"] {
+  --space: #eef1f7;
+  --bg: #eceef4;
+  --bg-2: #fafbfd;
+  --bg-3: #e0e4ee;
+  --line: #c6ccdb;
+  --text: #1f2335;
+  --muted: #535a7a;
+  --accent: #3451b2;
+  --open: #2f62d6;
+  --in-progress: #9c5e09;
+  --waiting: #7b4fd1;
+  --done: #2e7c22;
+  --dropped: #666c80;
+  --alert: #c4213d;
+  --focus: #8e6500;
+  --next: #0a7a6a;
+  --area-1: #0b5f91;
+  --area-2: #6a3fc0;
+  --area-3: #086456;
+  --area-4: #99430c;
+  --area-5: #0a6f85;
+  --area-6: #4d6a14;
+  --on-area: #fafbfd;
+  --label-bg: rgb(250 251 253 / 0.72);
+  --label-bg-area: rgb(250 251 253 / 0.85);
+  --label-glow: rgb(255 255 255);
+  --label-tone: rgb(20 22 40);
+  color-scheme: light;
 }
 .globe.dragging {
   cursor: grabbing;
@@ -82,6 +116,7 @@
     12px/1.5 ui-monospace,
     monospace;
   white-space: pre;
+  color: #e3e6f0;
   background: rgb(5 7 15 / 0.75);
 }
 
@@ -98,8 +133,8 @@
   font-size: 11px;
   line-height: 17px;
   color: color-mix(in srgb, var(--text) 88%, transparent);
-  background: rgb(3 4 10 / 0.5);
-  text-shadow: 0 0 4px #000;
+  background: var(--label-bg);
+  text-shadow: 0 0 4px var(--label-glow);
   pointer-events: auto;
   cursor: pointer;
   animation: globe-appear 0.18s ease-out;
@@ -115,8 +150,8 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 19px;
-  color: color-mix(in srgb, var(--colour) 45%, #fff);
-  background: rgb(3 4 10 / 0.62);
+  color: color-mix(in srgb, var(--colour) 45%, var(--label-tone));
+  background: var(--label-bg-area);
   box-shadow: inset 2px 0 0 var(--colour);
 }
 .globe-label.far:not(:hover) {

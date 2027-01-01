@@ -1,13 +1,16 @@
+import { themeEntry, THEMES } from "./globe/themes";
 import type { Shown } from "./types";
 import {
   nextFrom,
   NEXT_PARAM,
   replaceQuery,
   shownFrom,
+  THEME_PARAM,
   THREE_D_PARAM,
   threeDFrom,
   withNext,
   withShown,
+  withTheme,
   withThreeD,
 } from "./urlState";
 
@@ -20,6 +23,7 @@ export interface Prefs {
 const KEY = "spokes-view.prefs";
 /** Kept apart from `KEY`: only the tree page has a 3D globe, and every page saves the others. */
 const THREE_D_KEY = "spokes-view.3d";
+const THEME_KEY = "spokes-view.3d-theme";
 
 /**
  * Saved view preferences; any storage or parse failure yields the defaults. The older single
@@ -102,4 +106,24 @@ export function persistThreeD(on: boolean): void {
     // Storage may be disabled; the URL still carries the choice.
   }
   replaceQuery((p) => withThreeD(p, on));
+}
+
+/** The globe's theme to open with: the URL's, else the saved one, else the default. */
+export function initialTheme(search: string = window.location.search): string {
+  const named = new URLSearchParams(search).get(THEME_PARAM);
+  try {
+    return themeEntry(named ?? localStorage.getItem(THEME_KEY)).id;
+  } catch {
+    return themeEntry(named).id;
+  }
+}
+
+/** Remembers the globe's theme; the URL names it while 3D is on, unless it is the default. */
+export function persistTheme(theme: string, on: boolean): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Storage may be disabled; the URL still carries the choice.
+  }
+  replaceQuery((p) => withTheme(p, on && theme !== THEMES[0].id ? theme : null));
 }

@@ -1,6 +1,6 @@
 // What lies behind the globe: a soft nebula in the area colours, worked out once in code, and the
 // places of the stars and dust. Pure.
-import type { Vec3 } from "./layout3d";
+import type { Vec3 } from "../../layout3d";
 
 export interface Cloud {
   /** Direction from the core. */

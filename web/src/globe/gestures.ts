@@ -28,6 +28,13 @@ function labelId(target: EventTarget | null): number | null {
   return Number.isFinite(id) ? id : null;
 }
 
+/** Over the zoom buttons: theirs, not for the node behind them. */
+const onButtons = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(".zoom-buttons") !== null;
+
+/** What the buttons keep to themselves. Letting go is not in it: a drag may end over them. */
+const BUTTONS_KEEP = new Set(["pointerdown", "click", "dblclick", "contextmenu"]);
+
 export function listen(box: HTMLElement, on: GestureHandlers): () => void {
   const pointers = new Map<number, { x: number; y: number }>();
   let start: { x: number; y: number } | null = null;
@@ -91,7 +98,9 @@ export function listen(box: HTMLElement, on: GestureHandlers): () => void {
       const p = local(e);
       const before = pointers.get(e.pointerId);
       if (!before) {
-        if (e.pointerType === "mouse") on.onPoint({ ...p, label: labelId(e.target) });
+        if (e.pointerType !== "mouse") return;
+        if (onButtons(e.target)) on.onPoint(null);
+        else on.onPoint({ ...p, label: labelId(e.target) });
         return;
       }
       pointers.set(e.pointerId, p);
@@ -158,7 +167,13 @@ export function listen(box: HTMLElement, on: GestureHandlers): () => void {
 
   const stop = new AbortController();
   for (const [type, handler] of Object.entries(handlers))
-    box.addEventListener(type, handler as EventListener, { passive: false, signal: stop.signal });
+    box.addEventListener(
+      type,
+      (e) => {
+        if (!BUTTONS_KEEP.has(type) || !onButtons(e.target)) (handler as EventListener)(e);
+      },
+      { passive: false, signal: stop.signal },
+    );
   return () => {
     cancelPress();
     stop.abort();

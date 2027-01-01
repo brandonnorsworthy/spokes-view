@@ -24,7 +24,6 @@ import {
   type PerspectiveCamera,
   type RenderTarget,
   type TextureNode,
-  type WebGPURenderer,
 } from "three/webgpu";
 import {
   attribute,
@@ -43,11 +42,13 @@ import {
 } from "three/tsl";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
 import { nebula, starField, type Cloud } from "./backdrop";
-import type { Pose } from "./camera";
-import { clear } from "./clear";
-import type { Layout3d } from "./layout3d";
-import type { LevelSpec } from "./quality";
-import { glowMaterial } from "./beams";
+import { unlitMaterial } from "../../beams";
+import type { Pose } from "../../camera";
+import { clear } from "../../clear";
+import type { Layout3d } from "../../layout3d";
+import type { LevelSpec } from "../../quality";
+import type { AirInputs, ThemeContext, ThemeStage } from "../../theme";
+import { makeCore } from "./core";
 
 const SKY_ROWS = 160;
 
@@ -98,7 +99,7 @@ function studio(): Scene {
 }
 
 /** Unlit points that always face the camera, hidden behind solid things. */
-export function makeStars(count: number, depth: TextureNode): Mesh {
+function makeStars(count: number, depth: TextureNode): Mesh {
   const geometry = new InstancedBufferGeometry();
   const quad = new PlaneGeometry(2, 2);
   geometry.setAttribute("position", quad.getAttribute("position"));
@@ -108,7 +109,7 @@ export function makeStars(count: number, depth: TextureNode): Mesh {
   const star = attribute<"vec4">("star", "vec4");
   const corner = positionGeometry.xy;
   const centre = cameraViewMatrix.mul(vec4(star.xyz, 1));
-  const material = glowMaterial();
+  const material = unlitMaterial();
   material.vertexNode = cameraProjectionMatrix.mul(centre.add(vec4(corner.mul(star.w), 0, 0)));
   const from = varying(corner);
   const away = varying(centre.z.negate());
@@ -126,7 +127,7 @@ export function makeStars(count: number, depth: TextureNode): Mesh {
   return mesh;
 }
 
-export class Stage {
+export class Stage implements ThemeStage {
   private readonly sun = new DirectionalLight("#dfe8ff", 0.5);
   private readonly lamps: PointLight[] = [];
   private readonly csm: CSMShadowNode | null = null;
@@ -136,12 +137,13 @@ export class Stage {
   private skyKey = "";
   private lens = "";
 
-  constructor(
-    renderer: WebGPURenderer,
-    private readonly scene: Scene,
-    spec: LevelSpec,
-    private readonly background: string,
-  ) {
+  private readonly scene: Scene;
+  private readonly spec: LevelSpec;
+
+  constructor(private readonly context: ThemeContext) {
+    const { renderer, scene, spec } = context;
+    this.scene = scene;
+    this.spec = spec;
     const room = studio();
     this.pmrem = new PMREMGenerator(renderer);
     this.room = this.pmrem.fromScene(room, 0);
@@ -180,8 +182,12 @@ export class Stage {
 
   private readonly big: number;
 
-  get environment() {
-    return this.room.texture;
+  air(inputs: AirInputs): { core: Mesh; others: Mesh[] } {
+    const environment = this.room.texture;
+    return {
+      core: makeCore({ ...inputs, environment }, this.context.core),
+      others: [makeStars(this.spec.stars, inputs.depth)],
+    };
   }
 
   /** Puts the coloured lights over the largest regions and branches, and tints the nebula. */
@@ -211,7 +217,7 @@ export class Stage {
   }
 
   private paintSky(key: string, clouds: readonly Cloud[]): void {
-    const base = new Color(this.background);
+    const base = new Color(this.context.background);
     const picture = nebula(SKY_ROWS, [base.r, base.g, base.b], clouds);
     const data = Uint16Array.from(picture, (v) => DataUtils.toHalfFloat(v));
     if (this.sky && this.skyKey !== "") {
