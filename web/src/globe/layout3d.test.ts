@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { GAP, layoutGlobe, MAX_SHARE, regionShares, type Layout3d, type Node3d } from "./layout3d";
+import {
+  CORE_SIZE,
+  GAP,
+  layoutGlobe,
+  MAX_SHARE,
+  regionShares,
+  type Layout3d,
+  type Node3d,
+} from "./layout3d";
 
 type Tree = Map<number, number[]>;
 
@@ -50,7 +58,24 @@ function tightest(l: Layout3d): number {
   return min;
 }
 
+/** How near the straight line from a node to its parent comes to the core. */
+function passes(l: Layout3d, p: Node3d): number {
+  const q = l.byId.get(p.parent ?? 0) as Node3d;
+  const d = { x: p.x - q.x, y: p.y - q.y, z: p.z - q.z };
+  const t = -(q.x * d.x + q.y * d.y + q.z * d.z) / (d.x ** 2 + d.y ** 2 + d.z ** 2);
+  const k = Math.min(1, Math.max(0, t));
+  return Math.hypot(q.x + d.x * k, q.y + d.y * k, q.z + d.z * k);
+}
+
 describe("layoutGlobe", () => {
+  it("keeps the straight lines between nodes clear of the core", () => {
+    for (const n of [60, 900, 3000]) {
+      const l = lay(lopsided(n));
+      const near = l.nodes.filter((p) => p.depth > 1).map((p) => passes(l, p));
+      expect(Math.min(...near)).toBeGreaterThan(CORE_SIZE * 2);
+    }
+  });
+
   it("puts the root at the core and deeper nodes further out", () => {
     const l = lay(lopsided(400));
     const byDepth = new Map<number, number>();

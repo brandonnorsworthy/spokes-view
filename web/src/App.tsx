@@ -26,6 +26,7 @@ import { FindBox } from "./FindBox";
 import { clock, spokeId } from "./format";
 import { CRASHED, diedStarting, gpuProblem, markStarting } from "./globe/gpu";
 import { GlobeBoundary } from "./globe/GlobeBoundary";
+import { loadQuality, saveQuality, type Level } from "./globe/quality";
 import { Graph, type Glow, type MenuVia } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
@@ -217,6 +218,8 @@ export function App(): ReactElement {
   const [opening] = useState(openingThreeD);
   const [threeD, setThreeD] = useState(opening.on);
   /** Why 3D is not showing although it was asked for. */
+  const [quality, setQuality] = useState(loadQuality);
+  const [level, setLevel] = useState<Level | null>(null);
   const [threeDNote, setThreeDNote] = useState(opening.note);
   /** Undefined until the browser has been checked. */
   const [noThreeD, setNoThreeD] = useState<string | null | undefined>(undefined);
@@ -898,8 +901,8 @@ export function App(): ReactElement {
     return () => window.clearInterval(t);
   }, [refresh]);
 
-  // Escape closes the panel; with no panel open it leaves the isolated view (sheets, menus,
-  // the find box and replay handle their own Escape first).
+  // Escape closes the panel; with no panel open it leaves the isolated view, and then turns the 3D
+  // globe back to its core (sheets, menus, the find box and replay handle their own Escape first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -908,6 +911,8 @@ export function App(): ReactElement {
         setDetail(null);
       } else if (isolatedRef.current !== null && !replayRef.current && !e.defaultPrevented) {
         exitIsolate();
+      } else if (threeDRef.current && !replayRef.current && !e.defaultPrevented) {
+        setFitKey((k) => k + 1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1292,6 +1297,8 @@ export function App(): ReactElement {
                 compact={compact}
                 highlight={glowFound}
                 covered={body !== null}
+                quality={quality}
+                onLevel={setLevel}
                 onFail={leaveThreeD}
               />
             </Suspense>
@@ -1413,6 +1420,12 @@ export function App(): ReactElement {
             on: threeD,
             problem: noThreeD ?? null,
             onToggle: () => (threeD ? leaveThreeD(null) : enterThreeD()),
+            quality,
+            onQuality: (q) => {
+              setQuality(q);
+              saveQuality(q);
+            },
+            level,
           },
           serverName: server,
           server: (

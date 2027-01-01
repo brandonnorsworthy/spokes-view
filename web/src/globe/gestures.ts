@@ -11,7 +11,10 @@ export interface GestureHandlers {
   onGrab: () => void;
   onTurn: (dx: number, dy: number) => void;
   onRelease: () => void;
-  onZoom: (factor: number) => void;
+  /** Slides the picture: a drag with shift held, or with two fingers. */
+  onPan: (dx: number, dy: number) => void;
+  /** Zooms at a place in the box. */
+  onZoom: (factor: number, at: { x: number; y: number }) => void;
   /** Where the mouse rests, or null when it left or is dragging. */
   onPoint: (at: { x: number; y: number; label: number | null } | null) => void;
   onClick: (id: number) => void;
@@ -57,7 +60,7 @@ export function listen(box: HTMLElement, on: GestureHandlers): () => void {
     wheel: (e) => {
       e.preventDefault();
       const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      on.onZoom(Math.exp(-delta * 0.0015));
+      on.onZoom(Math.exp(-delta * 0.0015), local(e));
     },
     pointerdown: (e) => {
       if (e.button !== 0) return;
@@ -107,11 +110,15 @@ export function listen(box: HTMLElement, on: GestureHandlers): () => void {
       if (!dragged) return;
       if (pointers.size === 2) {
         const now = apart();
-        if (pinch > 0 && now > 0) on.onZoom(now / pinch);
+        const [a, b] = [...pointers.values()] as [typeof p, typeof p];
+        const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        if (pinch > 0 && now > 0) on.onZoom(now / pinch, middle);
         pinch = now;
       }
-      // Two fingers turn the globe by their middle, one by itself.
-      on.onTurn((p.x - before.x) / pointers.size, (p.y - before.y) / pointers.size);
+      // Two fingers slide the picture by their middle; one turns the globe.
+      const [dx, dy] = [(p.x - before.x) / pointers.size, (p.y - before.y) / pointers.size];
+      if (pointers.size > 1 || e.shiftKey) on.onPan(dx, dy);
+      else on.onTurn(dx, dy);
     },
     pointerup: (e) => up(e),
     pointercancel: (e) => up(e),

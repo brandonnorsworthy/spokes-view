@@ -1,5 +1,5 @@
 // Runs the globe: opens the graphics card, owns the camera, and draws only while something moves.
-import { WebGPURenderer } from "three/webgpu";
+import { GPUTimer, WebGPURenderer } from "three/webgpu";
 import {
   behindCore,
   between,
@@ -7,10 +7,13 @@ import {
   fitDistance,
   groupView,
   nodeView,
+  ORIGIN,
+  panned,
   pose,
   projector,
   turned,
   turnPerPixel,
+  under,
   zoomed,
   type Size,
   type View,
@@ -18,10 +21,11 @@ import {
 import { adapterName, isSoftware, markStarting, NO_GPU, softwareAllowed } from "./gpu";
 import { LabelLayer, labelSize, type LabelText, type Ring } from "./labels";
 import { CORE_SIZE, type Layout3d, type Vec3 } from "./layout3d";
-import { plainStyle } from "./nodeStyle";
+import { darkStyle } from "./nodeStyle";
 import { pick, placeLabels, type Drawn, type LabelWish } from "./picking";
-import { plainPipeline, type GlobePipeline } from "./pipeline";
-import { World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
+import { buildPipeline, type GlobePipeline } from "./pipeline";
+import { AutoQuality, FrameTimes, LEVELS, type Level, type Quality } from "./quality";
+import { SHELL, World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
 
 /** The parts of three's backends read here; its own types leave them out. */
 interface BackendHandle {
@@ -41,8 +45,12 @@ const OPENING_MS = 1600;
 const STABLE_FRAMES = 40;
 /** Labels are chosen again every this many moving frames; they follow their nodes on each one. */
 const CHOOSE_EVERY = 8;
-/** A node this large on screen, in pixels, may have its name shown. */
-const NAME_FROM_PX = 8;
+/** A node this large on screen, as a part of its height, may have its name shown. */
+const NAME_FROM = 0.019;
+/** Zooming heads for a node this near the pointer, in pixels. */
+const AIM_PX = 80;
+/** Every how many moving frames the graphics card's own time is taken. */
+const TIME_EVERY = 3;
 const LOST = "The graphics card stopped responding, so the tree went back to 2D.";
 const FAILED = "3D mode could not start here, so the tree went back to 2D.";
 
@@ -54,6 +62,31 @@ export interface EngineOptions {
   colours: GlobeColours;
   onFail: (reason: string) => void;
   onReady: () => void;
+  quality: Quality;
+  /** A phone: Auto starts low there. */
+  compact: boolean;
+  /** The level in use, when it changes. */
+  onLevel: (level: Level) => void;
+}
+
+/** What `stats=1` shows and leaves on the window, over the last moving frames. */
+export interface GlobeStats {
+  quality: Quality;
+  level: Level;
+  backend: string;
+  scale: number;
+  frames: number;
+  avg: number;
+  p95: number;
+  /** The graphics card's own time, where the browser tells. */
+  gpu: number | null;
+  script: number;
+}
+
+declare global {
+  interface Window {
+    __globeStats?: GlobeStats;
+  }
 }
 
 export interface GlobeTree {
@@ -83,7 +116,7 @@ export class Engine {
 
   private size: Size = { width: 0, height: 0 };
   private sizeChanged = true;
-  private view: View = { yaw: 0.5, pitch: 0.35, distance: 30, drop: 0 };
+  private view: View = { pivot: ORIGIN, yaw: 0.5, pitch: 0.35, distance: 30, drop: 0 };
   private flight: Flight | null = null;
   private spin = { yaw: 0, pitch: 0, at: 0 };
   /** The view is still the last fit, so a resize fits again. */
@@ -108,7 +141,31 @@ export class Engine {
   private settle = 0;
   private sinceChosen = CHOOSE_EVERY;
 
+  private quality: Quality;
+  private auto: AutoQuality;
+  private level: Level | null = null;
+  private scale = 1;
+  private software = false;
+  private backend = "";
+  private timer: GPUTimer | null = null;
+  private timing = false;
+  /** The card's last time, until a frame has used it. */
+  private cardMs: number | null = null;
+  /** The last frame asked for this one, so the time between them is the frame's own. */
+  private rolling = false;
+  private readonly times = new FrameTimes();
+  private readonly cardTimes = new FrameTimes();
+  private readonly scriptTimes = new FrameTimes();
+  private readonly statsBox: HTMLElement | null = null;
+
   constructor(private readonly options: EngineOptions) {
+    this.quality = options.quality;
+    this.auto = new AutoQuality(options.compact ? "low" : "high");
+    if (new URLSearchParams(window.location.search).get("stats") === "1") {
+      this.statsBox = document.createElement("div");
+      this.statsBox.className = "globe-stats";
+      options.overlay.append(this.statsBox);
+    }
     this.labels = new LabelLayer(options.overlay);
     options.stage.append(this.canvas);
     this.sizes = new ResizeObserver(() => {
@@ -150,33 +207,77 @@ export class Engine {
       : handle.gl
         ? adapterName(handle.gl)
         : "";
-    const software = isSoftware(adapter);
-    if (software && !softwareAllowed()) {
+    this.software = isSoftware(adapter);
+    if (this.software && !softwareAllowed()) {
       this.fail(NO_GPU);
       return;
     }
     renderer.frameAutoUpdate = false;
-    const { colours } = this.options;
-    const world = new World(renderer, plainStyle(colours.background), colours);
-    this.world = world;
-    this.pipeline = plainPipeline({
-      renderer,
-      scene: world.scene,
-      lineScene: world.lineScene,
-      camera: world.camera,
-      onDepth: world.onDepth,
-      lowest: software,
-    });
-    this.lowest = software;
-    if (this.tree) this.setTree(this.tree);
-    world.setLinks(this.links);
-    world.setBright(this.bright);
-    world.setSelected(this.selected);
+    this.backend = handle.isWebGPUBackend ? "WebGPU" : "WebGL 2";
+    this.timer = new GPUTimer(renderer);
+    this.applyQuality();
     this.options.onReady();
     this.draw();
   }
 
-  private lowest = false;
+  // ---- quality ----
+
+  setQuality(quality: Quality): void {
+    if (quality === this.quality) return;
+    this.quality = quality;
+    this.auto = new AutoQuality(this.options.compact ? "low" : "high");
+    if (!this.renderer) return;
+    try {
+      this.applyQuality();
+    } catch (e) {
+      console.error("3D globe:", e);
+      this.fail(FAILED);
+    }
+    this.draw();
+  }
+
+  /** Auto on a software renderer, which only tests use, is the least there is. */
+  private get plain(): boolean {
+    return this.software && this.quality === "auto";
+  }
+
+  private applyQuality(): void {
+    const { rung } = this.auto;
+    const level = this.plain ? "low" : this.quality === "auto" ? rung.level : this.quality;
+    this.scale = this.plain ? 1 : this.quality === "auto" ? rung.scale : LEVELS[level].scale;
+    if (level !== this.level) this.build(level);
+    else this.pipeline?.setScale(this.scale);
+    for (const t of [this.times, this.cardTimes, this.scriptTimes]) t.clear();
+    this.cardMs = null;
+    this.rolling = false;
+    this.sizeChanged = true;
+    this.settle = this.pipeline?.settleFrames ?? 0;
+  }
+
+  /** Makes the scene and its effects anew for a level; the camera and everything shown stay. */
+  private build(level: Level): void {
+    const { renderer } = this;
+    if (!renderer) return;
+    const before = this.world !== null;
+    this.pipeline?.dispose();
+    this.world?.dispose();
+    const { colours } = this.options;
+    // Small lights in clusters are only cheap on WebGPU.
+    const clustered = this.backend === "WebGPU" ? LEVELS[level].clustered : 0;
+    const spec = { ...LEVELS[level], clustered };
+    const world = new World(renderer, darkStyle(spec.detail), spec, colours);
+    this.world = world;
+    this.pipeline = buildPipeline(renderer, world, spec, this.scale, this.plain);
+    this.level = level;
+    if (this.tree) world.setTree(this.tree.layout, this.tree.shown, this.tree.look);
+    world.setLinks(this.links);
+    world.setBright(this.bright);
+    world.setSelected(this.selected);
+    world.setHovered(this.hovered);
+    // The opening already played: a new level shows everything in its place at once.
+    if (before) world.step(Infinity);
+    this.options.onLevel(level);
+  }
 
   private fail(reason: string): void {
     if (this.disposed) return;
@@ -264,7 +365,12 @@ export class Engine {
   }
 
   private fitNow(): View {
-    return { ...this.view, distance: fitDistance(this.radius(), this.size), drop: 0 };
+    return {
+      ...this.view,
+      pivot: ORIGIN,
+      distance: fitDistance(this.radius(), this.size),
+      drop: 0,
+    };
   }
 
   private viewOf(id: number, reach: number, lift: number): View {
@@ -296,8 +402,8 @@ export class Engine {
         weight: 0,
       });
     if (biggest) {
-      const { yaw } = nodeView(this.view, biggest, 0, 0);
-      this.view = { ...this.view, yaw: yaw - 0.5, pitch: 0.3 };
+      const { yaw, pitch } = nodeView(this.view, biggest, 0, 0);
+      this.view = { ...this.view, yaw: yaw - 0.5, pitch: pitch * 0.6 + 0.12 };
     }
     const end = this.fitNow();
     this.opened = true;
@@ -320,11 +426,12 @@ export class Engine {
     if (points.length > 0) this.fly(() => groupView(points, this.view, this.size, room));
   }
 
-  zoom(factor: number, glide: boolean): void {
+  /** Closer or further: toward what is at `at`, or the middle. */
+  zoom(factor: number, glide: boolean, at: { x: number; y: number } | null = null): void {
     const most = fitDistance(this.radius(), this.size) * 1.6;
     // Quick presses of a zoom button add up: start from where the last one is heading.
     const from = glide && this.flight ? this.flight.to() : this.view;
-    const to = zoomed(from, factor, most);
+    const to = zoomed(from, factor, most, at && factor > 1 ? this.aim(at) : undefined);
     if (glide) this.fly(() => to, 250);
     else {
       this.flight = null;
@@ -332,6 +439,22 @@ export class Engine {
       this.view = to;
       this.draw();
     }
+  }
+
+  /** What zooming in at a place heads for: the node there or close by, else the globe. */
+  private aim(at: { x: number; y: number }): Vec3 {
+    let best: { depth: number; miss: number } | null = null;
+    for (const n of this.project()) {
+      // A node behind others counts a little further off.
+      const miss = Math.max(0, Math.hypot(n.x - at.x, n.y - at.y) - n.r) + n.depth;
+      if (miss < (best?.miss ?? AIM_PX + this.view.distance)) best = { depth: n.depth, miss };
+    }
+    return under(this.view, this.size, at.x, at.y, best?.depth ?? null, this.radius() * 0.8);
+  }
+
+  pan(dx: number, dy: number): void {
+    this.view = panned(this.view, dx, dy, this.size, this.radius() * 1.2);
+    this.draw();
   }
 
   grab(): void {
@@ -430,22 +553,86 @@ export class Engine {
     if (!this.opened && this.tree && this.tree.layout.nodes.length > 1) this.openingView();
 
     // After a rest the clock jumps; count that as one ordinary frame.
-    const dt = now - this.last > 100 ? 1 / 60 : (now - this.last) / 1000;
+    const gap = now - this.last;
+    const dt = gap > 100 ? 1 / 60 : gap / 1000;
     this.last = now;
     const turning = this.moveCamera(now, dt);
     this.hover(world);
     const moving = world.step(this.calm.matches ? Infinity : dt) || turning;
+    if (!this.calm.matches && moving) world.pass(dt);
 
+    if (this.rolling && this.judge(gap)) {
+      this.drawFrame(now);
+      return;
+    }
+
+    const began = performance.now();
+    const timed = !this.timing && moving && this.frames % TIME_EVERY === 0;
+    if (timed) this.timer?.begin();
     renderer.updateFrame();
-    world.look(this.view, this.size, this.tree?.layout.radius ?? 10);
+    const shrunk = LEVELS[this.level ?? "low"].temporal ? this.scale : 1;
+    world.look(this.view, this.size, this.tree?.layout.radius ?? 10, shrunk);
     pipeline.render();
+    if (timed) this.takeTime();
     (renderer as unknown as SelfDriving)._animation.stop();
     this.drawLabels(!moving);
+    this.scriptTimes.push(performance.now() - began);
 
     this.frames += 1;
     if (this.frames === STABLE_FRAMES) markStarting(false);
     this.settle = moving ? pipeline.settleFrames : this.settle - 1;
-    if (moving || this.settle > 0 || this.frames < STABLE_FRAMES) this.draw();
+    const again = moving || this.settle > 0 || this.frames < STABLE_FRAMES;
+    this.rolling = again;
+    if (again) this.draw();
+    if (this.statsBox && (!again || this.frames % 15 === 0)) this.showStats(this.statsBox);
+  }
+
+  /** Notes how long a frame took, and lets Auto act on it. True when the quality changed. */
+  private judge(gap: number): boolean {
+    this.times.push(gap);
+    const card = this.cardMs;
+    this.cardMs = null;
+    if (this.quality !== "auto" || this.plain) return false;
+    if (!this.auto.push(Math.min(gap, 250), card)) return false;
+    this.applyQuality();
+    return true;
+  }
+
+  private takeTime(): void {
+    this.timing = true;
+    void this.timer?.end().then((r) => {
+      // No answer at all: this browser does not tell, so stop asking.
+      if (!r) {
+        this.timer = null;
+        return;
+      }
+      this.timing = false;
+      this.cardMs = r.delta;
+      this.cardTimes.push(r.delta);
+    });
+  }
+
+  private showStats(box: HTMLElement): void {
+    const { frames, avg, p95 } = this.times.summary();
+    const card = this.cardTimes.summary();
+    const round = (v: number): number => Math.round(v * 100) / 100;
+    const s: GlobeStats = {
+      quality: this.quality,
+      level: this.level ?? "low",
+      backend: this.backend,
+      scale: this.scale,
+      frames,
+      avg: round(avg),
+      p95: round(p95),
+      gpu: card.frames > 0 ? round(card.avg) : null,
+      script: round(this.scriptTimes.summary().avg),
+    };
+    window.__globeStats = s;
+    const level = s.quality === s.level ? s.level : `${s.quality} (${s.level})`;
+    box.textContent =
+      `${level} · ${s.backend} · scale ${s.scale.toFixed(2)}\n` +
+      `frame ${s.avg.toFixed(1)} ms, p95 ${s.p95.toFixed(1)} (${String(s.frames)} frames)\n` +
+      `card ${s.gpu === null ? "not told" : `${s.gpu.toFixed(1)} ms`} · script ${s.script.toFixed(1)} ms`;
   }
 
   private resize(renderer: WebGPURenderer): void {
@@ -453,7 +640,9 @@ export class Engine {
     const { clientWidth: width, clientHeight: height } = this.options.stage;
     this.size = { width, height };
     if (width === 0 || height === 0) return;
-    renderer.setPixelRatio(this.lowest ? 1 : Math.min(2, window.devicePixelRatio));
+    const { pixelRatio, temporal } = LEVELS[this.level ?? "low"];
+    const ratio = this.plain ? 1 : Math.min(pixelRatio, window.devicePixelRatio);
+    renderer.setPixelRatio(ratio * (temporal ? 1 : this.scale));
     renderer.setSize(width, height, false);
     if (this.opened && this.fitted && !this.flight) this.view = this.fitNow();
     this.sinceChosen = CHOOSE_EVERY;
@@ -501,7 +690,13 @@ export class Engine {
     if (!layout) return [];
     const { eye } = pose(this.view);
     const { width, height } = this.size;
-    const middle = this.view.distance;
+    const { back } = pose(this.view);
+    const middle = eye.x * back.x + eye.y * back.y + eye.z * back.z;
+    const core = nodes.find((n) => layout.byId.get(n.id)?.depth === 0);
+    const closest = height * NAME_FROM;
+    // From outside the regions are enough; going in brings out the rest.
+    const near = Math.min(1, Math.max(0, 1.6 - middle / (1.7 * layout.radius)));
+    const most = Math.round(this.most * (0.4 + 0.6 * near));
     const wishes: LabelWish[] = [];
     for (const n of nodes) {
       const node = layout.byId.get(n.id);
@@ -515,8 +710,14 @@ export class Engine {
         // Names on the far side would only add noise, but a region's tells where it is.
         far = n.depth > middle + 1;
         if (far && node.depth > 1) continue;
-        if (behindCore(eye, node, CORE_SIZE)) continue;
-        if (node.depth > 1 && n.r < NAME_FROM_PX) continue;
+        if (node.depth > 0 && behindCore(eye, node, CORE_SIZE * SHELL)) continue;
+        // A far region's name must not lie across the core.
+        if (far && core) {
+          const room = core.r * SHELL;
+          const down = Math.abs(labelY(n) - core.y);
+          if (Math.abs(n.x - core.x) < room + 70 && down < room + 12) continue;
+        }
+        if (node.depth > 1 && n.r < closest) continue;
         // A name that is already up keeps its place against an equal one.
         const held = this.labels.has(n.id) ? 1.3 : 1;
         rank =
@@ -530,7 +731,7 @@ export class Engine {
       if (!text) continue;
       wishes.push({ id: n.id, x: n.x, y: labelY(n), ...labelSize(text), rank, always, far });
     }
-    return placeLabels(wishes, this.most);
+    return placeLabels(wishes, most);
   }
 
   dispose(): void {
@@ -543,6 +744,8 @@ export class Engine {
     markStarting(false);
     this.labels.show([], () => null);
     this.labels.setRings([]);
+    this.statsBox?.remove();
+    delete window.__globeStats;
     this.pipeline?.dispose();
     this.world?.dispose();
     void this.renderer?.dispose();

@@ -44,8 +44,8 @@ export function placeLabels(wishes: readonly LabelWish[], most: number): LabelWi
       if (out.length >= most) continue;
       const hit = out.some(
         (o) =>
-          Math.abs(o.x - w.x) < (o.width + w.width) / 2 + 2 &&
-          Math.abs(o.y - w.y) < (o.height + w.height) / 2 + 1,
+          Math.abs(o.x - w.x) < (o.width + w.width) / 2 + 8 &&
+          Math.abs(o.y - w.y) < (o.height + w.height) / 2 + 5,
       );
       if (hit) continue;
     }
