@@ -46,6 +46,8 @@ export interface GlobePipeline {
   setScale: (scale: number) => void;
   /** Frames to keep drawing after everything has stopped, for effects that build up over time. */
   settleFrames: number;
+  /** Whether the theme itself is still moving something. */
+  busy?: () => boolean;
 }
 
 /** TRAANode sizes its jitter by the output, which is too small when the scene is scaled down. */
