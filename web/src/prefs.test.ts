@@ -128,12 +128,12 @@ describe("the 3D choice", () => {
 
   it("keeps the globe's theme, and leaves the default and unknown ones out of the URL", () => {
     const at = page("?3d=1&3d-theme=gone");
-    expect(initialTheme()).toBe("black-hole");
+    expect(initialTheme()).toBe("cloud");
     persistTheme("other", true);
     expect(at.search).toBe("?3d=1&3d-theme=other");
     persistTheme("other", false);
     expect(at.search).toBe("?3d=1");
-    persistTheme("black-hole", true);
+    persistTheme("cloud", true);
     expect(at.search).toBe("?3d=1");
   });
 
