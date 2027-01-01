@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { loadVersions, peekVersions } from "./startupData";
 import type { VersionInfo, VersionsResponse, VersionStatus } from "./types";
+
+const Changelog = lazy(() => import("./ChangelogDialog"));
 
 /** The versions are fetched on load and not again for this long. */
 export const REFRESH_MS = 30 * 60 * 1000;
@@ -32,15 +34,20 @@ export function indicatorFor(
   }
 }
 
-/** "Spokes View 0.19.1" plus its small status mark; the number links to the newer release. */
+/**
+ * "Spokes View 0.19.1" plus its small status mark. The number opens the release notes when there is
+ * an `onNotes`, and otherwise links to the newer release.
+ */
 export function VersionIndicator({
   label,
   info,
   updateCheck,
+  onNotes,
 }: {
   label: string;
   info: Pick<VersionInfo, "version" | "latest" | "status" | "url">;
   updateCheck: boolean;
+  onNotes?: () => void;
 }): ReactElement {
   const ind = indicatorFor(info.status, info.latest, updateCheck);
   const text = info.version ?? "?";
@@ -48,7 +55,17 @@ export function VersionIndicator({
   return (
     <span className={`ver ver-${info.status}`} title={ind.title}>
       {label}{" "}
-      {href ? (
+      {onNotes ? (
+        <button
+          type="button"
+          className="ver-notes"
+          aria-haspopup="dialog"
+          aria-label={`${text}, what’s new`}
+          onClick={onNotes}
+        >
+          {text}
+        </button>
+      ) : href ? (
         <a href={href} target="_blank" rel="noopener noreferrer">
           {text}
         </a>
@@ -101,14 +118,34 @@ export function VersionLine({
   serverName?: string | null | undefined;
 }): ReactElement | null {
   const data = useVersions();
+  const [notes, setNotes] = useState(false);
   if (!data) return null;
   const server = serverName
     ? data.servers.find((s) => s.name.toLowerCase() === serverName.toLowerCase())
     : undefined;
+  const { version, latest, status, url } = data.view;
   return (
-    <p className="side-versions">
-      <VersionIndicator label="Spokes View" info={data.view} updateCheck={data.update_check} />
-      {server && <VersionIndicator label="Spokes" info={server} updateCheck={data.update_check} />}
-    </p>
+    <>
+      <p className="side-versions">
+        <VersionIndicator
+          label="Spokes View"
+          info={data.view}
+          updateCheck={data.update_check}
+          onNotes={() => setNotes(true)}
+        />
+        {server && (
+          <VersionIndicator label="Spokes" info={server} updateCheck={data.update_check} />
+        )}
+      </p>
+      {notes && (
+        <Suspense fallback={null}>
+          <Changelog
+            version={version}
+            newer={status === "outdated" && latest && url ? { version: latest, url } : null}
+            onClose={() => setNotes(false)}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

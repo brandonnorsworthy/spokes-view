@@ -6,6 +6,8 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
+# The release notes shown in the app.
+COPY CHANGELOG.md /CHANGELOG.md
 RUN npm run build
 
 # ---- build ----

@@ -99,6 +99,7 @@ Every view uses Spokes' read-only JSON API through Spokes View's proxy (`/api/se
 | View | URL | Data | What it shows |
 | --- | --- | --- | --- |
 | Tree | `/?server=Home` (`&node=42` selects one) | `/api/tree` slices (top 3 levels first, branches on demand), `/api/nodes/{id}` for details | Radial map. Areas are coloured pills; a parent is a ring whose green arc is its progress; a task is a dot in its status colour; markers for claims, stalled, waiting, due/overdue, focus, deferred, repeats, notes; epics stand out |
+| 3D globe | `/?server=Home&3d=1` (`&3d-theme=black-hole`, `cloud`, `glow-points`, `hard-spheres` or `rings`; `&3d-motion=on` or `off`) | the whole tree from `/api/tree` | The tree on a sphere, off by default. Needs a browser with a graphics card; an automated browser without one stays on the 2D map, so use that for screenshots |
 | Details panel | any page, click a node | `/api/nodes/{id}` | Path, chips (status, type, refinement, priority), progress, next step, fields, children, **Source** (the user's words), notes, last 10 events |
 | Kanban | `/?server=Home&kanban=42` (`&group=refinement`) | `/api/tree` under node 42 | Every node beneath 42 as cards, one column per status (or per refinement plus "No refinement"; closed tasks have no refinement) |
 | Backlog | `/?server=Home&backlog=42` | `/api/tree` under node 42 | Indented outline; filters `q`, `type`, `ref` |
@@ -107,7 +108,7 @@ Every view uses Spokes' read-only JSON API through Spokes View's proxy (`/api/se
 | Replay | Replay button on the tree | `/api/history` | The branch's events grouped into steps (one tool call each); adds, claims, questions, status changes glow |
 | Find | <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> or <kbd>/</kbd> | `/api/search` | The same ranked fuzzy search as the MCP `search` tool; `SPOKE-42` jumps |
 
-Shared URL switches: `done=1` (show done), `dropped=1` (show dropped), `next=1` (only what's next), `isolate=42` (show one branch). Links you build with these open straight to that state.
+Shared URL switches: `done=1` (show done), `dropped=1` (show dropped), `next=1` (only what's next), `isolate=42` (show one branch), `3d=1` (the 3D globe). Links you build with these open straight to that state.
 
 To get a node onto the Tracked page, call Spokes MCP `update {"id": "SPOKE-42", "tracked": true}`. Spokes View can't do it.
 
