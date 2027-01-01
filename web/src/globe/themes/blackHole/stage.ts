@@ -253,6 +253,8 @@ export class Stage implements ThemeStage {
   }
 
   dispose(): void {
+    // Its own clean-up leaves out the shadow of every cascade.
+    for (const part of this.csm?.lights ?? []) part.shadow?.dispose();
     this.csm?.dispose();
     this.sun.dispose();
     for (const lamp of this.lamps) lamp.dispose();

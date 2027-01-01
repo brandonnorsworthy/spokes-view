@@ -2,6 +2,7 @@
 // lights inside. Pure: no three.js.
 import type { Rank } from "../kit";
 import type { Vec3 } from "../../layout3d";
+import { hash } from "../hash";
 import type { Lamp, Puff, Wisp } from "./bake";
 
 /** A node where it will come to rest. Parents come first. */
@@ -126,18 +127,16 @@ export function heap(seeds: readonly Seed[]): Heap {
 }
 
 /** A number that is another one whenever the cloud has to be made anew. */
-export function shapeKey(seeds: readonly Seed[]): number {
-  let h = 2166136261;
-  const add = (v: number): void => {
-    h = Math.imul(h ^ (v | 0), 16777619);
-  };
-  for (const n of seeds) {
-    add(n.id);
-    add(n.parent);
-    for (const v of [n.x, n.y, n.z]) add(v * 1000);
-    add(n.rank.charCodeAt(0) * 31 + n.rank.length);
-    add(n.glow * 100 + (n.faded ? 1000 : 0));
-    for (const v of n.rgb) add(v * 255);
-  }
-  return h >>> 0;
-}
+export const shapeKey = (seeds: readonly Seed[]): number =>
+  hash(
+    seeds.flatMap((n) => [
+      n.id,
+      n.parent,
+      n.x * 1000,
+      n.y * 1000,
+      n.z * 1000,
+      n.rank.charCodeAt(0) * 31 + n.rank.length,
+      n.glow * 100 + (n.faded ? 1000 : 0),
+      ...n.rgb.map((v) => v * 255),
+    ]),
+  );

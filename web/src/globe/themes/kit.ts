@@ -20,6 +20,8 @@ import {
   ZeroFactor,
   type Color,
   type Node,
+  type PerspectiveCamera,
+  type Scene,
   type WebGPURenderer,
 } from "three/webgpu";
 import {
@@ -30,6 +32,8 @@ import {
   mix,
   positionGeometry,
   screenCoordinate,
+  screenUV,
+  texture,
   uniform,
   varying,
   vec3,
@@ -259,6 +263,55 @@ export class Bin {
   empty(): void {
     for (const t of this.things.reverse()) t.dispose();
   }
+}
+
+/** A picture in one go: a ground, a scene over it, and the last touch to its colours. */
+export class Sheet {
+  private readonly target = picture();
+  private readonly ground: Pass;
+  private readonly last: Pass;
+  /** Auto's part of the full resolution. */
+  effort = 1;
+
+  constructor(ground: V3, finish: (seen: V3) => V3) {
+    this.ground = new Pass(vec4(ground, 1));
+    const seen = texture(this.target.texture, screenUV).rgb;
+    this.last = new Pass(vec4(srgb(finish(seen)).add(grain()), 1));
+  }
+
+  /** Sizes everything for a frame; gives the drawn height in pixels. */
+  fit({ width, height, camera }: PaintFrame): number {
+    const part = Math.max(0.5, this.effort);
+    const tall = Math.max(1, Math.round(height * part));
+    this.target.setSize(Math.max(1, Math.round(width * part)), tall);
+    pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / tall;
+    return tall;
+  }
+
+  draw(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera): void {
+    this.ground.draw(renderer, this.target);
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    this.last.draw(renderer, null);
+  }
+
+  dispose(): void {
+    this.ground.dispose();
+    this.last.dispose();
+    this.target.dispose();
+  }
+}
+
+/** How much further away things are than through an ordinary lens, for the same size. */
+export const reachOf = (camera: PerspectiveCamera): number =>
+  0.414 / Math.tan((camera.fov * Math.PI) / 360);
+
+/** What is in focus: the near face of the whole, or what the camera circles. */
+export function focusOf({ view, camera, radius }: PaintFrame): number {
+  const away = Math.hypot(view.pivot.x, view.pivot.y, view.pivot.z);
+  const far = view.distance / reachOf(camera) / radius - 0.9;
+  return view.distance - Math.max(0, radius - away) * 0.55 * Math.min(1, Math.max(0, far));
 }
 
 /** The same hue with its richness scaled and its lightness (0 to 1, as the eye sees it) set. */
