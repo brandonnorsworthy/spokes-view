@@ -2,7 +2,7 @@
 
 Newest version first. Clicking the version number in the app shows this list.
 
-## 0.26.0 - 2027-01-01
+## 0.26.1 - 2027-01-01
 
 **New**
 - See your tree as a 3D globe. Turn on "3D globe" in the sidebar, or under Filters on a phone. It's off until you do.

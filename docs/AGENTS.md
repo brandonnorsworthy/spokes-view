@@ -31,7 +31,7 @@ services:
     volumes: ["spokes-data:/data"]
     restart: unless-stopped
   spokes-view:
-    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.0
+    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.1
     ports: ["8788:8788"]
     environment:
       SPOKES_VIEW_SERVERS: "Home=http://spokes:8787"   # the service name, on the compose network
@@ -46,7 +46,7 @@ volumes:
 ```sh
 docker run -d --name spokes-view -p 8788:8788 \
   -e SPOKES_VIEW_SERVERS="Home=http://<spokes-host-ip>:<spokes-port>" \
-  ghcr.io/brandonnorsworthy/spokes-view:0.26.0
+  ghcr.io/brandonnorsworthy/spokes-view:0.26.1
 ```
 
 **C. From source** (Rust toolchain plus Node 26):
@@ -90,7 +90,7 @@ Ports: the container listens on `8788`; map any host port to it. Spokes' contain
 | Tracked page | 0.15.0+ |
 | Agent view | 0.45.0+ |
 
-Newest pairing tested: Spokes View 0.26.0 with Spokes 0.45.0.
+Newest pairing tested: Spokes View 0.26.1 with Spokes 0.45.0.
 
 ## 5. How views map to Spokes data
 

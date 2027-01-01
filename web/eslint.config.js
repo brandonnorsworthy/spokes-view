@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "dist-bench", "node_modules"] },
+  { ignores: ["dist", "node_modules"] },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.strictTypeChecked],
@@ -25,7 +25,7 @@ export default tseslint.config(
   },
   {
     // @types/three builds its nodes from call signatures, which this rule takes for forged classes.
-    files: ["bench/**/*.ts", "src/globe/**/*.{ts,tsx}"],
+    files: ["src/globe/**/*.{ts,tsx}"],
     rules: { "@typescript-eslint/no-unsafe-class-instance-assignment": "off" },
   },
 );

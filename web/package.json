@@ -10,9 +10,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
-    "bench:build": "tsc -p bench && vite build --config bench/vite.config.ts",
-    "bench": "node bench/server.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
