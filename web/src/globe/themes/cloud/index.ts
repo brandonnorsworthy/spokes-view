@@ -3,6 +3,7 @@
 // gravity. By day it stands in the sun; at dusk it is a storm lit from inside.
 import { Color } from "three/webgpu";
 import { screenUV, texture, vec4 } from "three/tsl";
+import type { Level } from "../../quality";
 import type { NodeState, PaintContext, Painter, PaintFrame } from "../../theme";
 import { Bin, grain, Pass, pixel, rankOf, shoulder, srgb, tinted, toned } from "../kit";
 import { painted } from "../painting";
@@ -15,6 +16,12 @@ import { Wells, type Pull } from "./wells";
 
 /** Seconds the clouds keep drifting after the last touch. */
 const DRIFT = 25;
+/**
+ * Among the clouds a ray takes five times the steps it takes from outside. So the walk runs at this
+ * part of its size there, and its pixels' shifts from frame to frame make up for it. Low and Medium
+ * have no pixels to spare.
+ */
+const CLOSE: Record<Level, number> = { low: 1, medium: 1, high: 0.72, ultra: 0.72 };
 /** A pull reaches at least this part of the picture's height, so it is seen from anywhere. */
 const LEAST_REACH = 0.2;
 
@@ -110,11 +117,13 @@ function paint({ renderer, level, mode, colours, calm, wake }: PaintContext): Pa
     busy: () => wells.moving || vapour.moving || (drift > 0 && !calm()),
     draw: (f) => {
       const still = calm();
-      vapour.resize(f.width, f.height, spend.part * effort);
       sparks.target.setSize(f.width, f.height);
       const noise = maker.noise;
       vapour.show(maker.cloud, noise && { data: noise, size: maker.noiseSize });
       sight.move(f.camera, f.view.distance, vapour.half.value);
+      // In steps, so that coming closer does not make a new picture for every frame.
+      const close = Math.round(sight.within.value * 4) / 4;
+      vapour.resize(f.width, f.height, spend.part * effort * (1 - (1 - CLOSE[level]) * close));
       pixel.value = (2 * sight.lens.value.y) / f.height;
 
       if (f.changed) {

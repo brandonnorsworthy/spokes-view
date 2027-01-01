@@ -1,5 +1,8 @@
 // The billows carved into the cloud: a small block of noise that repeats. Pure: no three.js.
 
+/** No billow in red, nor a finer one in green, is ever higher than this. */
+export const MOST = { big: 0.93, small: 0.945 };
+
 /** Tiling noise, `n` a side: billows (rounded lumps) in red, finer ones in green, smooth in blue. */
 export function billows(n: number): Uint8Array<ArrayBuffer> {
   let seed = 4177;

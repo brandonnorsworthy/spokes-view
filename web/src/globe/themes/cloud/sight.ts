@@ -16,7 +16,7 @@ export class Sight {
   readonly lens = uniform(new Vector3(1, 1, 0));
   /** How far the camera looks, and 0 to 1: how much it is among the clouds. */
   private readonly focus = uniform(50);
-  private readonly within = uniform(0);
+  readonly within = uniform(0);
 
   move(camera: PerspectiveCamera, distance: number, half: number): void {
     this.eye0.value.copy(this.eye.value);
@@ -49,5 +49,10 @@ export class Sight {
   /** `t` as it would be through an ordinary lens: what detail can be seen there. */
   near(t: F): F {
     return t.mul(this.lens.y).div(0.414);
+  }
+
+  /** The other way round: how far off something is that looks as near as `near`. */
+  away(near: F): F {
+    return near.mul(0.414).div(this.lens.y);
   }
 }

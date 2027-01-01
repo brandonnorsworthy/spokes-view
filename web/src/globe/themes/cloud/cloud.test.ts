@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bake } from "./bake";
 import { heap, shapeKey, type Seed } from "./heap";
+import { billows, MOST } from "./noise";
 
 const seed = (id: number, x: number, more: Partial<Seed> = {}): Seed => ({
   id,
@@ -47,5 +48,14 @@ describe("the cloud", () => {
     expect(at(0, 0, 6, 0)).toBe(0);
     expect(at(0, -3, 0, 1)).toBeLessThan(at(0, 3, 0, 1));
     expect(made.glow.some((v) => v > 0)).toBe(true);
+  });
+  it("has no billow higher than the walk counts on when it leaves one out", () => {
+    const high = { big: 0, small: 0 };
+    billows(64).forEach((v, i) => {
+      if (i % 4 === 0) high.big = Math.max(high.big, v / 255);
+      if (i % 4 === 1) high.small = Math.max(high.small, v / 255);
+    });
+    expect(high.big).toBeLessThanOrEqual(MOST.big);
+    expect(high.small).toBeLessThanOrEqual(MOST.small);
   });
 });

@@ -133,40 +133,43 @@ export class Wells {
             left.mulAssign(near.max(gap.mul(0.95)).mul(s).oneMinus());
             If(x.lessThan(1), () => {
               const [u, v, h] = [d.dot(right), d.dot(across), d.dot(axis).toVar()];
-              const round = atan(v, u).toVar();
-              const deep = x.max(0.02).log().toVar();
-              const wind = round.mul(2).add(deep.mul(5.2)).sub(this.turn.mul(2));
-              const sheet = exp(h.mul(h).mul(mix(float(-26), float(-70), s)));
-              // Two arms, wide and thin at first, and tighter as the knot takes them in.
-              const arms = wind
-                .cos()
-                .mul(0.5)
-                .add(0.5)
-                .pow(4)
-                .mul(smoothstep(1, 0.6, x))
-                .mul(mix(float(2.6), float(1.9), s));
-              // Strands that run down the same spiral, so the vapour is seen to stream in.
-              const lane = round.add(deep.mul(2.6)).sub(this.turn);
-              const strand = smoothstep(
-                0.42,
-                0.66,
-                noise(
-                  vec3(
-                    lane.cos().mul(0.42),
-                    lane.sin().mul(0.42),
-                    deep.mul(0.3).add(this.flow.mul(0.25)),
+              // The spiral is a thin sheet: above and below it there is nothing to work out.
+              const sheet = exp(h.mul(h).mul(mix(float(-26), float(-70), s))).toVar();
+              const spiral = float(0).toVar();
+              If(sheet.greaterThan(0.002), () => {
+                const round = atan(v, u).toVar();
+                const deep = x.max(0.02).log().toVar();
+                const wind = round.mul(2).add(deep.mul(5.2)).sub(this.turn.mul(2));
+                // Two arms, wide and thin at first, and tighter as the knot takes them in.
+                const arms = wind
+                  .cos()
+                  .mul(0.5)
+                  .add(0.5)
+                  .pow(4)
+                  .mul(smoothstep(1, 0.6, x))
+                  .mul(mix(float(2.6), float(1.9), s));
+                // Strands that run down the same spiral, so the vapour is seen to stream in.
+                const lane = round.add(deep.mul(2.6)).sub(this.turn);
+                const strand = smoothstep(
+                  0.42,
+                  0.66,
+                  noise(
+                    vec3(
+                      lane.cos().mul(0.42),
+                      lane.sin().mul(0.42),
+                      deep.mul(0.3).add(this.flow.mul(0.25)),
+                    ),
                   ),
-                ),
-              )
-                .mul(smoothstep(1, 0.72, x))
-                .mul(2.2);
+                )
+                  .mul(smoothstep(1, 0.72, x))
+                  .mul(2.2);
+                spiral.assign(arms.add(strand).mul(sheet));
+              });
               const tight = mix(float(0.46), float(0.2), s).toVar();
               const knot = smoothstep(tight, tight.mul(0.35), x.add(h.abs().mul(0.5))).mul(4);
               // As thick to look through however far it reaches.
               const thin = float(2).div(w.hue.w).min(1);
-              more.addAssign(
-                arms.add(strand).mul(sheet).add(knot).mul(s.mul(1.7).min(1)).mul(thin),
-              );
+              more.addAssign(spiral.add(knot).mul(s.mul(1.7).min(1)).mul(thin));
             });
           });
         }
