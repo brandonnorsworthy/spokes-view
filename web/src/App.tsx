@@ -27,7 +27,8 @@ import { clock, spokeId } from "./format";
 import { CRASHED, diedStarting, gpuProblem, markStarting } from "./globe/gpu";
 import { GlobeBoundary } from "./globe/GlobeBoundary";
 import { loadQuality, saveQuality, type Level } from "./globe/quality";
-import { Graph, type Glow, type MenuVia } from "./Graph";
+import type { Glow } from "./glow";
+import { Graph, type MenuVia } from "./Graph";
 import { backlogUrl } from "./backlog";
 import { kanbanUrl } from "./kanban";
 import { layoutRadial } from "./layout";
@@ -93,6 +94,10 @@ const STEP_MS = 1200;
 const GLOW_MS = 2600;
 /** Room the replay bar takes at the top of the graph, so a fit stays clear of it. */
 const REPLAY_BAR_PX = 130;
+/** The globe also leaves a gap under the bar. */
+const REPLAY_BAR_3D_PX = 150;
+/** The same for the phone's bar at the bottom, which only the globe keeps clear of. */
+const REPLAY_BAR_PHONE_PX = 155;
 
 type ReplayState =
   | { kind: "loading"; root: number }
@@ -1032,10 +1037,20 @@ export function App(): ReactElement {
   );
   const replayLayout = useMemo(
     () =>
-      replayStore && ready
+      replayStore && ready && !threeD
         ? layoutRadial(ready.history.root, (id) => knownChildren(replayStore, id), undefined)
         : null,
-    [replayStore, ready],
+    [replayStore, ready, threeD],
+  );
+  const globeReplay = useMemo(
+    () =>
+      ready && {
+        of: ready,
+        show: shown,
+        top: phone ? 0 : REPLAY_BAR_3D_PX,
+        bottom: phone ? REPLAY_BAR_PHONE_PX : 0,
+      },
+    [ready, shown, phone],
   );
   const replayExpanded = useMemo(
     () => new Set(replayStore ? replayStore.complete : []),
@@ -1131,31 +1146,31 @@ export function App(): ReactElement {
           : "Nothing has been added to it yet."}
       </Message>
     );
-  } else if (root && replay?.kind === "ready" && replayStore && replayLayout) {
-    body =
-      replayLayout.nodes.length > 0 ? (
-        <Graph
-          layout={replayLayout}
-          store={replayStore}
-          expanded={replayExpanded}
-          loading={new Set()}
-          selected={selected}
-          fitKey={fitKey}
-          onSelect={select}
-          onToggle={() => undefined}
-          onMenu={() => undefined}
-          areaSlotOf={areaSlotOf}
-          compact={compact}
-          highlight={highlight}
-          follow
-          topInset={phone ? 0 : REPLAY_BAR_PX}
-          softGlow={fullGlow || !playing || speed === 1}
-        />
-      ) : (
-        <Message title="Nothing here yet">
-          At this point in the history the subtree did not exist yet (or is closed).
-        </Message>
-      );
+  } else if (root && ready && replayStore && (threeD || replayLayout)) {
+    body = !replayStore.nodes.has(ready.history.root) ? (
+      <Message title="Nothing here yet">
+        At this point in the history the subtree did not exist yet (or is closed).
+      </Message>
+    ) : replayLayout ? (
+      <Graph
+        layout={replayLayout}
+        store={replayStore}
+        expanded={replayExpanded}
+        loading={new Set()}
+        selected={selected}
+        fitKey={fitKey}
+        onSelect={select}
+        onToggle={() => undefined}
+        onMenu={() => undefined}
+        areaSlotOf={areaSlotOf}
+        compact={compact}
+        highlight={highlight}
+        follow
+        topInset={phone ? 0 : REPLAY_BAR_PX}
+        softGlow={fullGlow || !playing || speed === 1}
+      />
+    ) : // It plays on the globe.
+    null;
   } else if (root && isolated !== null && !isoNode) {
     body = <Message title={`Loading ${spokeId(isolated)}…`} />;
   } else if (root && threeD) {
@@ -1300,23 +1315,24 @@ export function App(): ReactElement {
             <Suspense fallback={body === null && <Message title="Loading the 3D globe…" />}>
               <Globe
                 layout={layout}
-                store={store}
+                store={replayStore ?? store}
                 rootId={layoutFrom}
                 childrenOf={childrenOf}
-                expanded={expanded}
+                expanded={ready ? replayExpanded : expanded}
                 loading={loading}
                 selected={selected}
                 fitKey={fitKey}
                 onSelect={select}
-                onToggle={(id) => void toggle(id)}
-                onMenu={(id, x, y, via) => setMenu({ id, x, y, via })}
+                onToggle={(id) => void (ready ? undefined : toggle(id))}
+                onMenu={(id, x, y, via) => (ready ? undefined : setMenu({ id, x, y, via }))}
                 areaSlotOf={areaSlotOf}
-                focusRequest={focusRequest}
-                linksRequest={linksRequest}
+                focusRequest={ready ? null : focusRequest}
+                linksRequest={ready ? null : linksRequest}
                 followed={followedIn2d}
-                dimOutside={activeArea}
+                dimOutside={ready ? null : activeArea}
                 compact={compact}
-                highlight={glowFound}
+                highlight={ready ? highlight : glowFound}
+                replay={globeReplay}
                 covered={body !== null}
                 quality={quality}
                 theme={theme}
@@ -1327,8 +1343,7 @@ export function App(): ReactElement {
             </Suspense>
           </GlobeBoundary>
         )}
-        {/* A replay still plays on the 2D map, over the globe. */}
-        {threeD && ready ? <div className="globe-cover">{body}</div> : body}
+        {threeD && ready && body ? <div className="globe-cover">{body}</div> : body}
         {ready && replay?.kind === "ready" && (
           <ReplayBar
             scope={scopeLabel(
@@ -1349,7 +1364,8 @@ export function App(): ReactElement {
             onStep={setStep}
             onPlay={setPlaying}
             onSpeed={setSpeed}
-            fullGlow={fullGlow}
+            // On the globe the full glow costs next to nothing, so there is nothing to choose.
+            fullGlow={threeD ? null : fullGlow}
             onFullGlow={(on) => {
               setFullGlow(on);
               writeFlag(FULL_GLOW_KEY, on);
@@ -1373,7 +1389,7 @@ export function App(): ReactElement {
             </button>
           </div>
         )}
-        {tree.kind === "ready" && root && <Legend />}
+        {tree.kind === "ready" && root && <Legend threeD={threeD} />}
         {current && current.status !== "ok" && tree.kind !== "error" && (
           <div className="notice warn floating">{current.message}</div>
         )}

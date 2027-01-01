@@ -10,6 +10,12 @@ export interface LabelText {
   /** Nodes folded away beneath it. */
   hidden: number;
   toggle: "open" | "closed" | null;
+  /** Small pictures before the name, by their names in the page's store of them. */
+  icons?: readonly string[];
+  /** Its refinement: a dot, by this class. */
+  dot?: string | null;
+  /** All of it in words, for the pointer. */
+  tip?: string;
 }
 
 /** A ring round a node, `size` pixels across. */
@@ -25,7 +31,8 @@ export interface Ring {
 export function labelSize(l: LabelText): { width: number; height: number } {
   const area = l.cls.includes("area");
   const chars = l.text.length + l.marks.length * 2 + (l.hidden > 0 ? 5 : 0);
-  return { width: chars * (area ? 7 : 5.9) + (l.toggle ? 30 : 14), height: area ? 20 : 18 };
+  const extra = (l.icons?.length ?? 0) * 17 + (l.dot ? 12 : 0);
+  return { width: chars * (area ? 7 : 5.9) + (l.toggle ? 30 : 14) + extra, height: area ? 20 : 18 };
 }
 
 function span(cls: string, text: string): HTMLSpanElement {
@@ -44,7 +51,11 @@ export class LabelLayer {
   private readonly rings = new Map<string, HTMLElement>();
   private readonly spare: HTMLElement[] = [];
 
-  constructor(private readonly host: HTMLElement) {}
+  /** `iconOf`: a fresh copy of a small picture. */
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly iconOf: (name: string) => Node | null = () => null,
+  ) {}
 
   has(id: number): boolean {
     return this.labels.has(id);
@@ -85,12 +96,18 @@ export class LabelLayer {
   private fill(el: HTMLElement, id: number, l: LabelText): void {
     el.className = `globe-label ${l.cls}`;
     el.dataset.id = String(id);
+    el.title = l.tip ?? "";
     el.style.setProperty("--colour", l.colour);
     el.replaceChildren();
     if (l.toggle) {
       const toggle = span("globe-toggle", l.toggle === "open" ? "−" : "+");
       toggle.dataset.toggle = "";
       el.append(toggle);
+    }
+    if (l.dot) el.append(span(`globe-dot ${l.dot}`, ""));
+    for (const name of l.icons ?? []) {
+      const icon = this.iconOf(name);
+      if (icon) el.append(icon);
     }
     el.append(span("globe-label-text", l.text));
     for (const m of l.marks) el.append(span(`marker ${m.cls}`, m.glyph));

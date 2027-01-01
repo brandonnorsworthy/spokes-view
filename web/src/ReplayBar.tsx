@@ -26,8 +26,9 @@ export interface ReplayBarProps {
   onStep: (step: number) => void;
   onPlay: (playing: boolean) => void;
   onSpeed: (speed: Speed) => void;
-  /** Keep the full (blurred) glow at 4× and 16× too; it costs frames on slow machines. */
-  fullGlow: boolean;
+  /** Keep the full (blurred) glow at 4× and 16× too; it costs frames on slow machines. Null where
+   *  there is no such choice. */
+  fullGlow: boolean | null;
   onFullGlow: (on: boolean) => void;
   onExit: () => void;
 }
@@ -189,19 +190,21 @@ export function ReplayBar(p: ReplayBarProps): ReactElement {
       </div>
       <div className="replay-foot">
         <GlowKey />
-        <label
-          className="replay-option"
-          title="The blurred glow at 4× and 16× too. It can make playback choppy on slower machines."
-        >
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            checked={p.fullGlow}
-            onChange={(e) => p.onFullGlow(e.target.checked)}
-          />
-          Full glow at 4×/16×
-        </label>
+        {p.fullGlow !== null && (
+          <label
+            className="replay-option"
+            title="The blurred glow at 4× and 16× too. It can make playback choppy on slower machines."
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={p.fullGlow}
+              onChange={(e) => p.onFullGlow(e.target.checked)}
+            />
+            Full glow at 4×/16×
+          </label>
+        )}
       </div>
       {p.truncated && <div className="replay-note">{TRUNCATED_NOTE}</div>}
     </section>
@@ -385,16 +388,18 @@ function PhoneBar({
             </button>
           ))}
         </div>
-        <label className="side-switch">
-          <span>Full glow at 4×/16×</span>
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            checked={p.fullGlow}
-            onChange={() => p.onFullGlow(!p.fullGlow)}
-          />
-        </label>
+        {p.fullGlow !== null && (
+          <label className="side-switch">
+            <span>Full glow at 4×/16×</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={p.fullGlow}
+              onChange={() => p.onFullGlow(!p.fullGlow)}
+            />
+          </label>
+        )}
         <GlowKey />
       </BottomSheet>
     </>

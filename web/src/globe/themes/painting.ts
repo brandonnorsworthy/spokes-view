@@ -24,7 +24,9 @@ const noLines = (): LineStyle => ({
 
 /** A theme that draws everything itself. */
 export function painted(
-  own: Pick<GlobeTheme, "css" | "shell"> & { paint: (context: PaintContext) => Painter },
+  own: Pick<GlobeTheme, "css" | "shell" | "outline"> & {
+    paint: (context: PaintContext) => Painter;
+  },
 ): GlobeTheme {
   return {
     ...own,
@@ -82,11 +84,7 @@ export function buildPainting(
         painter.draw({
           camera,
           view,
-          radius: nodes.reduce(
-            (far, n) =>
-              n.shown ? Math.max(far, Math.hypot(n.node.x, n.node.y, n.node.z) + n.node.size) : far,
-            3.5,
-          ),
+          radius: world.reach,
           width: size.x,
           height: size.y,
           nodes,

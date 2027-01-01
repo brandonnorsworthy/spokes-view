@@ -83,6 +83,9 @@ const KNOWN: Record<Level, { near: number; shade: number }> = {
 };
 /** Radius of a progress ring next to its ball. */
 const GAUGE = 1.26;
+/** With its ring, and room to grow when it is pointed at. */
+const largest = (n: NodeState): number =>
+  mostOf(n, (1 + SWELL) * (n.progress === null ? 1 : GAUGE * 1.05));
 /** Milliseconds a frame may spend on finding neighbours. */
 const SLICE = 4;
 
@@ -597,7 +600,7 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
       const rank = rankOf(n);
       const c = tints[i] ?? n.colour;
       const size = sizes[i] ?? 0;
-      const most = mostOf(n, (1 + SWELL) * (n.progress === null ? 1 : GAUGE * 1.05));
+      const most = largest(n);
       const body = packed(size, most);
       put(i, 0, n.x, n.y, n.z, rank === "leaf" ? -body : body);
       put(i, 1, c.r, c.g, c.b, KIND[rank] + Math.min(0.5, Math.max(0, n.glow - 0.3)));
@@ -657,6 +660,10 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
 
 export const theme = painted({
   shell: 0.96,
+  outline: (n) => {
+    const k = n.progress === null ? 1.02 : GAUGE * 1.03;
+    return [k * SIZE[rankOf(n)] * sizeNow(n), k * largest(n)];
+  },
   css: {
     dark: { "--space": "#121114", "--label-bg": "rgb(8 8 11 / 0.6)" },
     light: { "--space": "#d9d2c8", "--label-bg": "rgb(250 249 246 / 0.78)" },

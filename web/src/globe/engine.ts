@@ -9,6 +9,7 @@ import {
   nodeView,
   ORIGIN,
   panned,
+  pixelSize,
   pose,
   projector,
   turned,
@@ -16,16 +17,22 @@ import {
   under,
   zoomed,
   type Size,
+  type Spot,
   type View,
 } from "./camera";
 import { adapterName, isSoftware, markStarting, NO_GPU, softwareAllowed } from "./gpu";
+import { Badges, bodyOf } from "./badges";
+import type { Detail } from "./details";
+import { Glows } from "./glows";
+import type { Glow } from "../glow";
 import { LabelLayer, labelSize, type LabelText, type Ring } from "./labels";
 import { CORE_SIZE, type Layout3d, type Vec3 } from "./layout3d";
+import { Marks, type Lane, type MarkColours, type Spark } from "./marks";
 import { pick, placeLabels, type Drawn, type LabelWish } from "./picking";
 import { buildPipeline, type GlobePipeline } from "./pipeline";
 import { Rest } from "./rest";
 import { AutoQuality, FrameTimes, LEVELS, type Level, type Quality } from "./quality";
-import type { GlobeTheme } from "./theme";
+import type { GlobeTheme, NodeState } from "./theme";
 import type { Mode } from "./themes";
 import { buildPainting } from "./themes/painting";
 import { World, type GlobeColours, type GlobeLink, type NodeLook } from "./world";
@@ -62,6 +69,8 @@ export interface EngineOptions {
   stage: HTMLElement;
   /** Where the labels go. */
   overlay: HTMLElement;
+  /** A fresh copy of one of the page's small pictures. */
+  iconOf: (name: string) => Node | null;
   onFail: (reason: string) => void;
   onReady: () => void;
   quality: Quality;
@@ -77,6 +86,7 @@ export interface Dress {
   theme: GlobeTheme;
   mode: Mode;
   colours: GlobeColours;
+  marks: MarkColours;
 }
 
 /** What `stats=1` shows and leaves on the window, over the last moving frames. */
@@ -105,8 +115,19 @@ export interface GlobeTree {
   layout: Layout3d;
   shown: ReadonlySet<number>;
   look: (id: number) => NodeLook;
+  /** What the backdrop follows when that is not the tree itself. */
+  scenery: Layout3d | null;
 }
 
+/** What lies over the globe's top and bottom, in pixels, and whether the view follows its growth. */
+export interface Frame {
+  top: number;
+  bottom: number;
+  follow: boolean;
+}
+
+/** How fast the view backs out from a growing globe, per second. */
+const FOLLOW_RATE = 2.2;
 interface Flight {
   from: View;
   /** Worked out every frame: opening the details panel resizes the globe mid-flight. */
@@ -118,6 +139,15 @@ interface Flight {
 export class Engine {
   private readonly canvas = document.createElement("canvas");
   private readonly labels: LabelLayer;
+  private readonly marks = new Marks();
+  private readonly glows = new Glows();
+  private badges: Badges | null = null;
+  /** The world's `moves` when the badges were last written. */
+  private written = -1;
+  private details: (id: number) => Detail | null = () => null;
+  private around: Frame = { top: 0, bottom: 0, follow: false };
+  /** The next frame is only for the marks: the globe stands still. */
+  private marksOnly = false;
   private readonly sizes: ResizeObserver;
   /** Things glide to their places; otherwise they are there at once. */
   private motion: boolean;
@@ -148,7 +178,10 @@ export class Engine {
   private hovered: number | null = null;
   private most = 40;
   /** Where each name is from its node. */
-  private readonly nameAt = new Map<number, { x: number; y: number }>();
+  private readonly nameAt = new Map<
+    number,
+    { x: number; y: number; width: number; pushed: boolean }
+  >();
 
   private frame = 0;
   private last = 0;
@@ -183,8 +216,8 @@ export class Engine {
       this.statsBox.className = "globe-stats";
       options.overlay.append(this.statsBox);
     }
-    this.labels = new LabelLayer(options.overlay);
-    options.stage.append(this.canvas);
+    this.labels = new LabelLayer(options.overlay, options.iconOf);
+    options.stage.append(this.canvas, this.marks.canvas);
     this.sizes = new ResizeObserver(() => {
       this.sizeChanged = true;
       this.draw();
@@ -240,6 +273,8 @@ export class Engine {
     if (!this.renderer || !this.dress || this.disposed) return;
     const first = this.world === null;
     try {
+      this.badges ??= new Badges();
+      this.badges.dress(this.dress.marks, this.dress.mode, this.dress.theme.shell);
       this.level = null;
       this.applyQuality();
     } catch (e) {
@@ -254,6 +289,7 @@ export class Engine {
   /** Puts a theme on, and frees everything of the one before. */
   setTheme(dress: Dress): void {
     this.dress = dress;
+    this.marks.dress(dress.marks, dress.mode);
     this.start();
   }
 
@@ -314,7 +350,11 @@ export class Engine {
       buildPainting(renderer, world, colours, this.scale, own) ??
       buildPipeline(renderer, world, spec, this.scale, this.plain);
     this.level = level;
-    if (this.tree) world.setTree(this.tree.layout, this.tree.shown, this.tree.look);
+    this.written = -1;
+    if (this.tree) {
+      const { layout, shown, look, scenery } = this.tree;
+      world.setTree(layout, shown, look, scenery);
+    }
     world.setLinks(this.links);
     world.setBright(this.bright);
     world.setSelected(this.selected);
@@ -337,8 +377,26 @@ export class Engine {
 
   setTree(tree: GlobeTree): void {
     this.tree = tree;
-    this.world?.setTree(tree.layout, tree.shown, tree.look);
+    this.world?.setTree(tree.layout, tree.shown, tree.look, tree.scenery);
     this.changed();
+  }
+
+  /** What is drawn round each node. */
+  setDetails(of: (id: number) => Detail | null): void {
+    this.details = of;
+    this.written = -1;
+    this.changed();
+  }
+
+  /** A replay's latest changes, which light up with the branch down to them and fade. */
+  setGlows(glows: readonly Glow[]): void {
+    this.glows.set(glows, performance.now());
+    this.changed();
+  }
+
+  setFrame(around: Frame): void {
+    this.around = around;
+    this.draw();
   }
 
   setLabels(textOf: (id: number) => LabelText | null, tags: ReadonlyMap<number, LabelText>): void {
@@ -409,13 +467,27 @@ export class Engine {
     return far;
   }
 
+  /** Where the whole globe fills what is free of the picture. */
   private fitNow(): View {
-    return {
-      ...this.view,
-      pivot: ORIGIN,
-      distance: fitDistance(this.radius(), this.size),
-      drop: 0,
-    };
+    const { top, bottom } = this.around;
+    const distance = this.fitAway();
+    const drop = ((bottom - top) / 2) * pixelSize(this.size) * distance;
+    return { ...this.view, pivot: ORIGIN, distance, drop };
+  }
+
+  private fitAway(): number {
+    const { top, bottom } = this.around;
+    const { height } = this.size;
+    return fitDistance(this.radius(), this.size, Math.max(height * 0.4, height - top - bottom));
+  }
+
+  /** Keeps a globe that grows or shrinks in the picture, until the user takes over the view. */
+  private followGrowth(dt: number): boolean {
+    if (!this.around.follow || !this.fitted || !this.opened) return false;
+    const to = this.fitNow();
+    if (Math.abs(to.distance - this.view.distance) < 0.005 * to.distance) return false;
+    this.view = between(this.view, to, this.motion ? 1 - Math.exp(-dt * FOLLOW_RATE) : 1);
+    return true;
   }
 
   private viewOf(id: number, reach: number, lift: number): View {
@@ -483,7 +555,7 @@ export class Engine {
 
   /** Closer or further: toward what is at `at`, or the middle. */
   zoom(factor: number, glide: boolean, at: { x: number; y: number } | null = null): void {
-    const most = fitDistance(this.radius(), this.size) * 1.6;
+    const most = this.fitAway() * 1.6;
     // Quick presses of a zoom button add up: start from where the last one is heading.
     const from = glide && this.flight ? this.flight.to() : this.view;
     const to = zoomed(from, factor, most, at && factor > 1 ? this.aim(at) : undefined);
@@ -545,6 +617,7 @@ export class Engine {
       if (t >= 1) this.flight = null;
       return true;
     }
+    if (this.followGrowth(dt)) return true;
     // `at` is set while a finger or button still holds the globe.
     const { yaw, pitch, at } = this.spin;
     if (at !== 0 || Math.hypot(yaw, pitch) < 0.01) return false;
@@ -585,15 +658,21 @@ export class Engine {
   // ---- drawing ----
 
   private readonly draw = (): void => {
+    this.marksOnly = false;
+    this.ask();
+  };
+
+  private ask(): void {
     if (this.frame || this.disposed || this.paused || !this.pipeline || document.hidden) return;
     this.frame = requestAnimationFrame(this.tick);
-  };
+  }
 
   private readonly tick = (now: number): void => {
     this.frame = 0;
     if (this.disposed || this.paused) return;
     try {
-      this.drawFrame(now);
+      if (this.marksOnly) this.drawGlows(this.project(), performance.now());
+      else this.drawFrame(now);
     } catch (e) {
       console.error("3D globe:", e);
       this.fail(FAILED);
@@ -631,6 +710,7 @@ export class Engine {
     const shrunk = LEVELS[this.level ?? "low"].temporal ? this.scale : 1;
     world.look(this.view, this.size, this.tree?.layout.radius ?? 10, shrunk);
     pipeline.render();
+    this.drawBadges(renderer, world);
     if (timed) this.takeTime();
     (renderer as unknown as SelfDriving)._animation.stop();
     this.drawLabels(!moving);
@@ -642,6 +722,7 @@ export class Engine {
     const again = going || this.rest.wanted || this.frames < STABLE_FRAMES;
     this.rolling = again;
     if (again) this.draw();
+    else if (this.stirring(performance.now())) this.askMarks();
     if (this.statsBox && (!again || this.frames % 15 === 0)) this.showStats(this.statsBox);
   }
 
@@ -702,6 +783,7 @@ export class Engine {
     const { clientWidth: width, clientHeight: height } = this.options.stage;
     this.size = { width, height };
     if (width === 0 || height === 0) return;
+    this.marks.resize(width, height);
     const { pixelRatio, temporal } = LEVELS[this.level ?? "low"];
     const ratio = this.plain ? 1 : Math.min(pixelRatio, window.devicePixelRatio);
     renderer.setPixelRatio(ratio * (temporal ? 1 : this.scale));
@@ -719,11 +801,85 @@ export class Engine {
     this.hovered = id;
     this.options.stage.classList.toggle("over-node", id !== null && at !== null);
     world.setHovered(id);
+    const named = id !== null && at !== null ? this.textOf(id)?.tip : undefined;
+    this.options.stage.title = named ?? "";
     this.sinceChosen = CHOOSE_EVERY;
+  }
+
+  /** Marks still change while the globe stands still. */
+  private stirring(now: number): boolean {
+    return this.motion && this.glows.fading(now);
+  }
+
+  private askMarks(): void {
+    if (this.frame) return;
+    this.marksOnly = true;
+    this.ask();
+  }
+
+  /** The marks that stay round nodes; written anew only when one of those changed. */
+  private drawBadges(renderer: WebGPURenderer, world: World): void {
+    const { badges, view } = this;
+    if (!badges) return;
+    if (this.written !== world.moves) {
+      this.written = world.moves;
+      const arrows = this.links.flatMap((l) => {
+        if (!l.strong || l.kind !== "blocks") return [];
+        const [a, b] = [world.body(l.from), world.body(l.to)];
+        return a && b ? [[a, b] as const] : [];
+      });
+      badges.write(world.drawn(), world.theme, this.details, arrows);
+    }
+    const { eye, back } = pose(view);
+    const middle = eye.x * back.x + eye.y * back.y + eye.z * back.z;
+    badges.draw(renderer, world.steadyCamera, this.size, middle);
+  }
+
+  /** What a replay lit up, while it is. */
+  private drawGlows(nodes: readonly Drawn[], now: number): void {
+    const { world } = this;
+    const glowing = this.glows.at(now, this.motion);
+    if (!world || glowing.length === 0) {
+      this.marks.draw({ lanes: [], sparks: [] });
+      return;
+    }
+    const at = projector(this.view, this.size);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const core = CORE_SIZE * world.theme.shell;
+    const { eye } = pose(this.view);
+    const body = (b: NodeState, r: number): number => {
+      const [size, most] = bodyOf(world.theme, b);
+      return Math.min((size * r) / (b.size || 1), most * this.size.height);
+    };
+
+    // Where several changes meet, the brightest has the place: together they would only turn white.
+    const sparks = new Map<number, Spark>();
+    const lanes = new Map<number, Lane>();
+    for (const lit of glowing) {
+      const colour = this.dress?.marks.glows[lit.change] ?? "";
+      let below: NodeState | null = null;
+      for (const b of world.way(lit.id)) {
+        const n = byId.get(b.node.id);
+        if (!below && n) {
+          const light = behindCore(eye, b, core) ? 0.4 : 1;
+          sparks.set(lit.id, { at: n, lit, body: body(b, n.r), light });
+        }
+        if (below && (lanes.get(below.node.id)?.light ?? 0) <= lit.light) {
+          const ends = segment(at, b, below, b.node.depth === 0 ? b.size * world.theme.shell : 0);
+          const { light, newest: steady } = lit;
+          if (ends) lanes.set(below.node.id, { ...ends, colour, light, steady });
+        }
+        below = b;
+      }
+    }
+
+    this.marks.draw({ lanes: [...lanes.values()], sparks: [...sparks.values()] });
+    if (!this.frame && this.stirring(now)) this.askMarks();
   }
 
   private drawLabels(resting: boolean): void {
     const nodes = this.project();
+    this.drawGlows(nodes, performance.now());
     const byId = new Map(nodes.map((n) => [n.id, n]));
     this.sinceChosen += 1;
     if (resting || this.sinceChosen >= CHOOSE_EVERY) {
@@ -733,7 +889,12 @@ export class Engine {
       for (const id of this.labels.ids()) {
         const n = byId.get(id);
         const from = this.nameAt.get(id);
-        if (n && from) this.labels.move(id, n.x + from.x, n.y + from.y);
+        if (n && from)
+          this.labels.move(
+            id,
+            keepIn(n.x + from.x, n.x, from.width, this.size.width),
+            n.y + from.y,
+          );
       }
     }
     const ring = (key: string, cls: string, id: number | null, room: number): Ring[] => {
@@ -774,7 +935,8 @@ export class Engine {
       const always = pointed || this.tags.has(n.id);
       let rank = pointed ? 0 : 1;
       let far = false;
-      if (!always) {
+      const changed = this.glows.named.includes(n.id);
+      if (!always && !changed) {
         if (this.bright && !this.bright.has(n.id)) continue;
         // Names on the far side would only add noise, but a region's tells where it is.
         far = n.depth > middle + 1;
@@ -796,11 +958,11 @@ export class Engine {
       const all = nameSpots(n, size, node.depth === 1 && core ? core : null);
       // The place it has now comes first, so names do not hop about while the globe turns.
       const now = this.labels.has(n.id) ? this.nameAt.get(n.id) : undefined;
-      if (now) all.unshift({ x: n.x + now.x, y: n.y + now.y });
-      // Whole names first; one cut off by the edge only when there is no better place.
-      const edge = size.width / 2 + 2;
-      const cut = (p: { x: number }): boolean => p.x < edge || p.x > width - edge;
-      const [first, ...rest] = [...all.filter((p) => !cut(p)), ...all.filter(cut)];
+      if (now && !now.pushed) all.unshift({ x: n.x + now.x, y: n.y + now.y });
+      // Places with room for all of it first; then those where it has to be pushed in from the edge.
+      const inside = all.map((p) => ({ ...p, x: keepIn(p.x, n.x, size.width, width) }));
+      const fits = (_: unknown, i: number): boolean => inside[i]?.x === all[i]?.x;
+      const [first, ...rest] = [...inside.filter(fits), ...inside.filter((p, i) => !fits(p, i))];
       if (first) wishes.push({ id: n.id, ...first, spots: rest, ...size, rank, always, far });
     }
     const disc = core && 2 * core.r * shell;
@@ -809,7 +971,9 @@ export class Engine {
     this.nameAt.clear();
     for (const w of placed) {
       const n = nodeAt.get(w.id);
-      if (n) this.nameAt.set(w.id, { x: w.x - n.x, y: w.y - n.y });
+      const room = w.width / 2 + EDGE_PX;
+      const pushed = w.x <= room || w.x >= width - room;
+      if (n) this.nameAt.set(w.id, { x: w.x - n.x, y: w.y - n.y, width: w.width, pushed });
     }
     return placed;
   }
@@ -826,11 +990,48 @@ export class Engine {
     this.labels.setRings([]);
     this.statsBox?.remove();
     delete window.__globeStats;
+    this.marks.canvas.remove();
+    this.badges?.dispose();
     this.pipeline?.dispose();
     this.world?.dispose();
     void this.renderer?.dispose();
     this.canvas.remove();
   }
+}
+
+/** Names keep this far from the picture's sides. */
+const EDGE_PX = 4;
+
+/** A name's middle moved in from the side of the picture, as long as it still touches its node. */
+function keepIn(x: number, node: number, width: number, picture: number): number {
+  const room = width / 2 + EDGE_PX;
+  if (x >= room && x <= picture - room) return x;
+  const moved = Math.max(room, Math.min(picture - room, x));
+  return Math.max(Math.min(x, node - width / 2), Math.min(Math.max(x, node + width / 2), moved));
+}
+
+/** Nearer than this to the camera nothing is drawn. */
+const NEAR = 0.3;
+
+/** A straight line on the picture, from `skip` past `a` to `b`, without what is behind the camera. */
+function segment(
+  at: (p: Vec3) => Spot,
+  a: Vec3,
+  b: Vec3,
+  skip: number,
+): { from: Spot; to: Spot } | null {
+  const long = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1;
+  const along = (t: number): Spot =>
+    at({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+  const start = Math.min(1, skip / long);
+  const [from, to] = [along(start), along(1)];
+  if (from.depth <= NEAR && to.depth <= NEAR) return null;
+  const cut = start + ((NEAR - from.depth) / (to.depth - from.depth)) * (1 - start) || 0;
+  const edge = cut + (from.depth < to.depth ? 0.001 : -0.001);
+  return {
+    from: from.depth <= NEAR ? along(edge) : from,
+    to: to.depth <= NEAR ? along(edge) : to,
+  };
 }
 
 /**

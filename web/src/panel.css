@@ -52,6 +52,21 @@
 .legend-shape {
   stroke: var(--bg);
 }
+/* On the globe's legend: an area's own colour, a node that needs you, the ring of a next step. */
+.legend-shape.legend-area {
+  fill: var(--area-1);
+}
+.legend-shape.legend-alert {
+  fill: var(--alert);
+}
+.legend-next {
+  fill: none;
+  stroke: var(--next);
+  stroke-width: 1.5;
+}
+.link-line.solid {
+  stroke-dasharray: none;
+}
 
 /* ---- detail panel ----
    Root: aside.detail-panel (also .panel, which the current pages place in their grid).

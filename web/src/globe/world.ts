@@ -45,6 +45,8 @@ export interface NodeLook {
   form: Form;
   /** Part of it that is done: a ring shows it. Null for a node without one. */
   progress: number | null;
+  /** Put off until later: half as strong. */
+  faded: boolean;
 }
 
 export interface GlobeLink {
@@ -196,6 +198,7 @@ export class World {
   private readonly lines: LineStyle;
   private readonly context: ThemeContext;
   private readonly fog: Fog;
+  private readonly background: Color;
   private readonly focus: Color;
   private readonly done: Color;
   private readonly linkColours: Record<GlobeLink["kind"], Color>;
@@ -207,7 +210,8 @@ export class World {
     spec: LevelSpec,
     { background, core, focus, blocks, related, done }: GlobeColours,
   ) {
-    this.scene.background = new Color(background);
+    this.background = new Color(background);
+    this.scene.background = this.background.clone();
     this.fog = new Fog(background, 20, 50);
     this.scene.fog = this.fog;
     this.focus = new Color(focus);
@@ -230,9 +234,24 @@ export class World {
     this.layer = this.theme.layer?.(this.inputs, this.context) ?? null;
   }
 
-  /** A new tree, or the same one with other nodes drawn. Nodes that stay glide to their place. */
-  setTree(layout: Layout3d, shown: ReadonlySet<number>, look: (id: number) => NodeLook): void {
-    const old = new Map(this.bodies.map((b) => [b.node.id, b]));
+  /** Distance of the furthest node from the core; it eases too, for what is sized by it. */
+  reach = 0;
+  private reachTarget = 0;
+  private scenery: Layout3d | null = null;
+
+  /**
+   * A new tree, or the same one with other nodes drawn. Nodes that stay glide to their place, and
+   * those that left shrink into their parent's. `scenery`: what the backdrop follows when that is
+   * not the tree itself.
+   */
+  setTree(
+    layout: Layout3d,
+    shown: ReadonlySet<number>,
+    look: (id: number) => NodeLook,
+    scenery: Layout3d | null = null,
+  ): void {
+    const before = this.bodies;
+    const old = new Map(before.map((b) => [b.node.id, b]));
     this.index.clear();
     this.bodies = [];
     layout.nodes.forEach((node, i) => {
@@ -240,7 +259,7 @@ export class World {
       const parent = node.parent === null ? i : (this.index.get(node.parent) ?? i);
       const above = this.bodies[parent];
       const visible = shown.has(node.id);
-      const { colour, glow, form, progress } = look(node.id);
+      const { colour, glow, form, progress, faded } = look(node.id);
       const body: Body = old.get(node.id) ?? {
         x: above?.x ?? node.x,
         y: above?.y ?? node.y,
@@ -267,16 +286,37 @@ export class World {
       body.shown = visible;
       body.target = visible || !above ? node : above.target;
       body.colour.set(colour);
+      if (faded) body.colour.lerp(this.background, 0.5);
       body.glow = glow;
       body.form = form;
       body.progress = progress;
       this.bodies.push(body);
     });
+    if (before[0]?.node.id === layout.nodes[0]?.id) this.keepLeaving(before);
+    let far = 3.5;
+    for (const b of this.bodies)
+      if (b.shown) far = Math.max(far, Math.hypot(b.node.x, b.node.y, b.node.z) + b.node.size);
+    this.reachTarget = far;
+    if (this.reach === 0) this.reach = far;
     if (this.hovered !== null && !this.index.has(this.hovered)) this.hovered = null;
     this.makeRoom();
     const tint = (id: number): Color => new Color(look(id).colour);
-    this.stage.arrange(layout, tint);
+    if (!scenery || scenery !== this.scenery) this.stage.arrange(scenery ?? layout, tint);
+    this.scenery = scenery;
     this.moving = true;
+  }
+
+  /** Nodes that are gone stay, after all others, until they have shrunk away. */
+  private keepLeaving(before: readonly Body[]): void {
+    for (const b of before) {
+      if (this.index.has(b.node.id) || b.full < STILL) continue;
+      const above = before[b.parent]?.node.id ?? 0;
+      b.parent = this.index.get(above) ?? 0;
+      b.shown = false;
+      b.target = this.bodies[b.parent]?.target ?? b.target;
+      this.index.set(b.node.id, this.bodies.length);
+      this.bodies.push(b);
+    }
   }
 
   private selectedId: number | null = null;
@@ -322,14 +362,26 @@ export class World {
     return i === undefined ? null : (this.bodies[i] ?? null);
   }
 
+  /** A node and everything above it, up to the core. */
+  *way(id: number): Generator<NodeState> {
+    let i = this.index.get(id);
+    for (let b = this.bodies[i ?? -1]; b; b = this.bodies[i]) {
+      yield b;
+      if (i === 0 || i === undefined) return;
+      i = b.parent;
+    }
+  }
+
   /** Every node drawn right now. */
-  *drawn(): Generator<Vec3 & { node: Node3d; size: number }> {
+  *drawn(): Generator<NodeState> {
     for (const b of this.bodies) if (b.shown && b.size > 0.01) yield b;
   }
 
   /** For a theme that draws everything itself: the nodes, the lit links, and a number that is a
    *  new one whenever any of them changed. */
   changes = 0;
+  /** A number that is a new one whenever a node moved or changed, whatever the camera does. */
+  moves = 0;
   view: View | null = null;
   get states(): readonly NodeState[] {
     return this.bodies;
@@ -351,6 +403,7 @@ export class World {
   /** Moves everything on by `dt` seconds (Infinity: straight to the end). True if anything did. */
   step(dt: number): boolean {
     if (!this.moving) return false;
+    this.moves += 1;
     this.refreshPath();
     const move = 1 - Math.exp(-dt * MOVE_RATE);
     const light = 1 - Math.exp(-dt * LIGHT_RATE);
@@ -361,6 +414,7 @@ export class World {
       left = Math.max(left, Math.abs(gap));
       return from + gap * k;
     };
+    this.reach = ease(this.reach, this.reachTarget, move);
     this.bodies.forEach((b, i) => {
       if (b.wait > 0) {
         b.wait -= dt;

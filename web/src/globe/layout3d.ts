@@ -81,6 +81,9 @@ export function depthRadius(depth: number): number {
   return INNER + ((OUTER - INNER) * (1 - DEPTH_STEP ** depth)) / (1 - DEPTH_STEP ** 10);
 }
 
+/** How much the globe grows to hold `count` nodes. */
+export const globeScale = (count: number): number => Math.sqrt(Math.max(1, count / ROOMY));
+
 export function nodeSize(depth: number, weight: number): number {
   if (depth === 0) return CORE_SIZE;
   const own = weight > 1 ? 0.12 + 0.034 * Math.log2(weight) : 0.1;
@@ -90,6 +93,7 @@ export function nodeSize(depth: number, weight: number): number {
 function grow(
   rootId: number,
   childrenOf: (id: number) => readonly number[],
+  ownWeight: (id: number) => number,
 ): { root: Branch; all: Branch[] } {
   const root: Branch = { id: rootId, parent: null, depth: 0, weight: 1, kids: [] };
   const all: Branch[] = [];
@@ -100,7 +104,7 @@ function grow(
     for (const id of childrenOf(b.id)) {
       if (seen.has(id)) continue;
       seen.add(id);
-      b.kids.push({ id, parent: b.id, depth: b.depth + 1, weight: 1, kids: [] });
+      b.kids.push({ id, parent: b.id, depth: b.depth + 1, weight: ownWeight(id), kids: [] });
     }
     for (let i = b.kids.length - 1; i >= 0; i--) stack.push(b.kids[i] as Branch);
   }
@@ -289,12 +293,14 @@ function separate(nodes: Node3d[]): void {
   }
 }
 
+/** `ownWeight`: how many nodes' room one takes up by itself. */
 export function layoutGlobe(
   rootId: number,
   childrenOf: (id: number) => readonly number[],
+  ownWeight: (id: number) => number = () => 1,
 ): Layout3d {
-  const { root, all } = grow(rootId, childrenOf);
-  const scale = Math.sqrt(Math.max(1, all.length / ROOMY));
+  const { root, all } = grow(rootId, childrenOf, ownWeight);
+  const scale = globeScale(all.length);
   const byId = new Map<number, Node3d>();
   const spots = new Map<Branch, { frame: Frame; angle: number }>();
 

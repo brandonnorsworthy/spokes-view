@@ -13,6 +13,7 @@ import {
 } from "./format";
 import { docKindsOf } from "./DocIndicators";
 import { docIndicatorLabel } from "./docs";
+import { GLOW_COLOURS, type Glow } from "./glow";
 import { iconPaths } from "./Icon";
 import { LinkLines, LinkNames, SelectedLinks } from "./LinkLines";
 import { anchorOf, selectedLinks } from "./linkGeometry";
@@ -57,13 +58,6 @@ const LOD_STEP = 1.2;
 
 function bucket(k: number): number {
   return Math.pow(LOD_STEP, Math.round(Math.log(k) / Math.log(LOD_STEP)));
-}
-
-/** A change to light up: the node, a class naming the kind of change, and its step. */
-export interface Glow {
-  id: number;
-  change: string;
-  step: number;
 }
 
 export interface GraphProps {
@@ -702,20 +696,6 @@ export function Graph(props: GraphProps): ReactElement {
   );
 }
 
-/** Glow colour per change, from the theme's status tokens. */
-const GLOW_COLOURS: Record<string, string> = {
-  added: "var(--next)",
-  done: "var(--done)",
-  dropped: "var(--dropped)",
-  claimed: "var(--in-progress)",
-  waiting: "var(--waiting)",
-  moved: "var(--accent)",
-  reopened: "var(--p2)",
-  edited: "var(--focus)",
-  /** Not a replay change: the node a search jumped to. */
-  found: "var(--accent)",
-};
-
 /** On-screen radius of a node's glyph at zoom bucket `k`, layout units. */
 function glyphRadius(p: NodePos, store: Store, k: number): number {
   const n = store.nodes.get(p.id);
@@ -774,9 +754,9 @@ function Glows({
         </filter>
         {Object.entries(GLOW_COLOURS).map(([change, colour]) => (
           <radialGradient key={change} id={`glow-${change}`}>
-            <stop offset="0%" style={{ stopColor: colour, stopOpacity: 0.85 }} />
-            <stop offset="45%" style={{ stopColor: colour, stopOpacity: 0.35 }} />
-            <stop offset="100%" style={{ stopColor: colour, stopOpacity: 0 }} />
+            <stop offset="0%" style={{ stopColor: `var(${colour})`, stopOpacity: 0.85 }} />
+            <stop offset="45%" style={{ stopColor: `var(${colour})`, stopOpacity: 0.35 }} />
+            <stop offset="100%" style={{ stopColor: `var(${colour})`, stopOpacity: 0 }} />
           </radialGradient>
         ))}
       </defs>
@@ -792,7 +772,7 @@ function Glows({
             d += edgePath(up, cur);
             cur = up;
           }
-          const colour = GLOW_COLOURS[g.change] ?? "var(--focus)";
+          const colour = `var(${GLOW_COLOURS[g.change] ?? "--focus"})`;
           const nr = glyphRadius(p, store, k);
           const r = Math.max(nr + 18, minHalo);
           return (
