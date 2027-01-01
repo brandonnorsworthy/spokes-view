@@ -45,6 +45,10 @@ It's **read-only by design**. It can't change anything (every edit goes through 
     <td><img alt="Replay: the tree's history playing back, the latest claim glowing" src="docs/images/replay.webp"><br><b>Replay.</b> Play a branch's history back step by step: each add, claim, question and finish glows where it happened.</td>
     <td><img alt="Click to focus: the selected branch turned level and zoomed in" src="docs/images/tree-focus.webp"><br><b>Click to focus.</b> Click a node and the tree turns and zooms to it. Find anything with <kbd>Ctrl</kbd>+<kbd>K</kbd> (typos and <code>SPOKE-42</code> work).</td>
   </tr>
+  <tr>
+    <td><img alt="The 3D globe in its Cloud theme: each area a bank of coloured cloud with its to-dos glowing inside" src="docs/images/globe-cloud.webp"><br><b>3D globe.</b> Switch it on and the whole tree becomes a globe you can turn, zoom and replay. It needs a graphics card and is off until you do.</td>
+    <td><img alt="The 3D globe in its Black hole theme: a glowing core with areas and tasks around it on thin lines of light" src="docs/images/globe-black-hole.webp"><br><b>Five 3D themes.</b> Cloud, Black hole (here), Glow points, Hard spheres, and Rings and spokes.</td>
+  </tr>
 </table>
 
 It also has a filter that shows only what's next, an Isolate view for one branch, Copy ID / Copy link, a phone layout with a five-tab bottom bar (Tree, Board, Search, Tracked, More) and a compact Board header (path under the title, one toolbar row), and a cheap 30-second auto-refresh that keeps your place.
@@ -58,7 +62,7 @@ Spokes View needs a running Spokes server (0.15.0 or later for every view; 0.2.0
 ```yaml
 services:
   spokes:
-    image: ghcr.io/brandonnorsworthy/spokes:0.34.0
+    image: ghcr.io/brandonnorsworthy/spokes:0.45.0
     ports:
       - "8787:8787"                 # MCP for your agents: http://localhost:8787/mcp
     volumes:
@@ -66,7 +70,7 @@ services:
     restart: unless-stopped
 
   spokes-view:
-    image: ghcr.io/brandonnorsworthy/spokes-view:0.17.0
+    image: ghcr.io/brandonnorsworthy/spokes-view:0.26.0
     ports:
       - "8788:8788"                 # open http://localhost:8788
     environment:
@@ -88,7 +92,7 @@ docker compose up -d
 ```sh
 docker run -d --name spokes-view -p 8788:8788 \
   -e SPOKES_VIEW_SERVERS="Home=http://192.168.1.10:8787" \
-  ghcr.io/brandonnorsworthy/spokes-view:0.17.0
+  ghcr.io/brandonnorsworthy/spokes-view:0.26.0
 ```
 
 Use the Spokes machine's real address. Inside the container, `localhost` means the container itself, not your computer.

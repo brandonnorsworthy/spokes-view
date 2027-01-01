@@ -71,4 +71,19 @@ await page.waitForTimeout(700); // the newest change is still glowing
 await shot("replay");
 
 await browser.close();
+
+// 6. The 3D globe, in a visible window: without one the browser does not use the graphics card.
+const windowed = await chromium.launch({ headless: false });
+const globe = await windowed.newPage({
+  viewport: { width: 1600, height: 1000 },
+  deviceScaleFactor: 2,
+  colorScheme: "dark",
+});
+for (const theme of ["cloud", "black-hole"]) {
+  await globe.goto(`${VIEW}/?server=Demo&done=1&3d=1&3d-motion=off&3d-theme=${theme}`);
+  await globe.waitForSelector(".globe.ready");
+  await globe.waitForTimeout(3000);
+  await globe.screenshot({ path: `${OUT}/globe-${theme}.png` });
+}
+await windowed.close();
 console.log(`wrote ${OUT}/*.png`);
