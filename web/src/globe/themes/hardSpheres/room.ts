@@ -11,6 +11,8 @@ import type { F, V3 } from "../kit";
 import { floorShadow, type Ball } from "./surroundings";
 
 const FLOOR_GRID = 128;
+/** Half the height of the room's picture at distance 1. */
+const ROOM_LENS = 0.6;
 const c3 = (r: number, g: number, b: number): V3 => vec3(r, g, b);
 
 export class Room {
@@ -23,6 +25,7 @@ export class Room {
   readonly up = uniform(new Vector3());
   private readonly back = uniform(new Vector3());
   private readonly lens = uniform(new Vector3(1, 1, 0));
+  private readonly stood = uniform(new Vector3());
   private readonly floorY = uniform(-13);
   private readonly spread = uniform(25);
   private readonly floorMap = new DataTexture(
@@ -36,7 +39,7 @@ export class Room {
   constructor(private readonly dark: boolean) {
     this.key = (dark ? new Vector3(-0.5, 0.72, 0.42) : new Vector3(-0.42, 0.8, 0.36)).normalize();
     this.sun = vec3(this.key.x, this.key.y, this.key.z);
-    this.keyLight = dark ? c3(3.1, 2.7, 2.25) : c3(1.95, 1.8, 1.56);
+    this.keyLight = dark ? c3(3.1, 2.7, 2.25) : c3(2.5, 2.26, 1.9);
     this.side = new Vector3(0, 1, 0).cross(this.key).normalize();
     this.floorMap.minFilter = this.floorMap.magFilter = LinearFilter;
     this.floorMap.needsUpdate = true;
@@ -52,9 +55,14 @@ export class Room {
     const [right, up, back] = [this.right.value, this.up.value, this.back.value];
     this.shoulder.value.copy(back).addScaledVector(up, 0.55).addScaledVector(right, -0.5);
     this.shoulder.value.normalize();
-    this.away.value = Math.min(1, Math.max(0.15, 0.62 - back.dot(this.key) * 0.9));
+    this.away.value = Math.min(1, Math.max(0.04, 0.5 - back.dot(this.key) * 0.9));
     const tall = Math.tan((camera.fov * Math.PI) / 360);
-    this.lens.value.set(tall * camera.aspect, tall, 0);
+    // The room is seen as through an ordinary lens from as near as that needs: through the globe's
+    // own narrow one it would be one even patch of wall.
+    const wide = Math.max(ROOM_LENS, tall);
+    this.lens.value.set(wide * camera.aspect, wide, 0);
+    this.stood.value.copy(camera.position).multiplyScalar(tall / wide);
+    this.stood.value.y = Math.max(this.stood.value.y, this.floorY.value * 0.35);
   }
 
   /** Lays the floor under the balls, with their shadows on it. */
@@ -120,9 +128,9 @@ export class Room {
     const { dark } = this;
     const around = dark
       ? mix(c3(0.011, 0.01, 0.012), c3(0.038, 0.044, 0.062), h)
-      : mix(c3(0.14, 0.122, 0.115), c3(0.23, 0.25, 0.29), h);
+      : mix(c3(0.1, 0.085, 0.078), c3(0.17, 0.19, 0.225), h);
     // From behind the lamp a large, weak light at the viewer's shoulder keeps shapes readable.
-    const turned = n.dot(this.shoulder).mul(0.6).add(0.4).max(0).pow(1.5);
+    const turned = n.dot(this.shoulder).mul(0.7).add(0.3).max(0).pow(2);
     return around.add(
       (dark ? c3(0.75, 0.78, 0.86) : c3(0.2, 0.2, 0.21)).mul(turned).mul(this.away),
     );
@@ -130,7 +138,7 @@ export class Room {
 
   /** The sweep the balls stand over: a floor that curves up into the wall. */
   backdrop(): V3 {
-    const { dark, eye, spread, floorY } = this;
+    const { dark, stood: eye, spread, floorY } = this;
     const d = this.right
       .mul(screenUV.x.mul(2).sub(1).mul(this.lens.x))
       .add(this.up.mul(screenUV.y.mul(-2).add(1).mul(this.lens.y)))
@@ -143,8 +151,8 @@ export class Room {
       .add(0.5);
     const beam = exp(from.oneMinus().mul(-3.4)).toVar();
     const wall = dark
-      ? c3(0.0045, 0.005, 0.0075).add(c3(0.04, 0.036, 0.038).mul(beam.pow(2.1)))
-      : mix(c3(0.2, 0.19, 0.195), c3(0.84, 0.79, 0.72), beam.pow(0.85));
+      ? c3(0.0045, 0.005, 0.0075).add(c3(0.05, 0.04, 0.035).mul(beam.pow(2.1)))
+      : mix(c3(0.25, 0.225, 0.215), c3(1, 0.93, 0.82), beam.pow(0.8));
     const t = floorY.sub(eye.y).div(d.y.min(-0.001));
     const hit = eye.add(d.mul(t));
     const flat = hit.xz.length().div(spread);
@@ -158,8 +166,8 @@ export class Room {
         .mul(-1.5),
     );
     const ground = dark
-      ? c3(0.007, 0.007, 0.009).add(c3(0.05, 0.043, 0.04).mul(pool))
-      : mix(c3(0.3, 0.28, 0.27), c3(0.9, 0.85, 0.77), pool);
+      ? c3(0.007, 0.007, 0.009).add(c3(0.085, 0.067, 0.055).mul(pool))
+      : mix(c3(0.3, 0.265, 0.245), c3(1.02, 0.93, 0.81), pool);
     const lit = ground.mul(mix(float(1), shade.mul(0.92).add(0.08), smoothstep(1, 0.7, flat)));
     // The floor turns into the wall without an edge, and is not there from below.
     return mix(

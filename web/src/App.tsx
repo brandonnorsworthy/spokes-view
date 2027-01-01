@@ -701,6 +701,8 @@ export function App(): ReactElement {
   // Zooms out to the selected node and all it links to; an isolated branch that leaves some of
   // them out is left first.
   const [linksRequest, setLinksRequest] = useState<{ id: number; seq: number } | null>(null);
+  /** What the 2D map had followed when the globe was turned on: the globe does not replay it. */
+  const [followedIn2d, setFollowedIn2d] = useState({ focus: 0, links: 0 });
   const showLinks = useCallback(
     async (id: number) => {
       const links = store.nodes.get(id)?.links ?? [];
@@ -806,6 +808,7 @@ export function App(): ReactElement {
     if (noThreeD) return;
     openIn2d.current = expanded.size > 0 ? expanded : null;
     threeDRef.current = true;
+    setFollowedIn2d({ focus: focusSeq.current, links: linksRequest?.seq ?? 0 });
     setThreeD(true);
     setThreeDNote(null);
     const whole = slices[0]?.q.depth === EXPAND_ALL_DEPTH && tree.kind === "ready";
@@ -1310,6 +1313,7 @@ export function App(): ReactElement {
                 areaSlotOf={areaSlotOf}
                 focusRequest={focusRequest}
                 linksRequest={linksRequest}
+                followed={followedIn2d}
                 dimOutside={activeArea}
                 compact={compact}
                 highlight={glowFound}

@@ -366,6 +366,7 @@ export class Vapour {
       const end = b.negate().add(inside.max(0).sqrt()).toVar();
       const light = vec3(0).toVar();
       const clear = float(1).toVar();
+      const relief = float(1).toVar();
       const deep = float(0).toVar();
       const seen = float(0).toVar();
       const shake = interleavedGradientNoise(
@@ -386,7 +387,7 @@ export class Vapour {
       If(inside.greaterThan(0).and(this.there.greaterThan(0.5)), () => {
         t.addAssign(shake.mul(0.24));
         Loop(this.steps, () => {
-          If(t.greaterThan(end).or(clear.lessThan(0.012)), () => {
+          If(t.greaterThan(end).or(clear.lessThan(0.02)), () => {
             Break();
           });
           const p = eye.add(dir.mul(t)).toVar();
@@ -399,6 +400,8 @@ export class Vapour {
             .mul(0.0066)
             .clamp(0.05, 0.19)
             .mul(84 / this.steps)
+            // What lies behind much vapour hardly shows: it needs fewer steps.
+            .mul(clear.oneMinus().mul(1.1).add(1))
             .toVar();
           const leap = wells.stopAt(p, shape.a.mul(this.cell).mul(FAR * 0.92)).toVar();
           If(shape.r.greaterThan(0.02).or(well.y.greaterThan(0.01)), () => {
@@ -417,9 +420,11 @@ export class Vapour {
               const peak = lamp.r.max(lamp.g).max(lamp.b).toVar();
               const hue = lamp.div(peak.max(0.004)).toVar();
               // A short look toward the sun gives every billow a lit and a shaded side.
-              const q = from.add(sun.mul(0.36)).toVar();
-              const shadow = this.carved(this.shape.at(this.place(q)).r.mul(2), q, null);
-              const relief = exp(shadow.mul(-1.7)).toVar();
+              If(clear.greaterThan(0.22), () => {
+                const q = from.add(sun.mul(0.36)).toVar();
+                const shadow = this.carved(this.shape.at(this.place(q)).r.mul(2), q, null);
+                relief.assign(exp(shadow.mul(-1.7)));
+              });
               const through = shape.g.pow(2.6).mul(0.8).add(shape.g.pow(0.7).mul(0.2));
               const sunny = c3(air.sunlight).mul(through).mul(relief).mul(phase).toVar();
               const open = shape.b.pow(1.2).mul(relief.mul(0.45).add(0.55));

@@ -243,8 +243,20 @@
   padding: 0 var(--sp-3) 0 var(--sp-5);
   font-size: var(--fs-sm);
 }
+.side-quality span {
+  flex: none;
+}
+/* Names too long to stand beside their label. */
+.side-quality.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+  padding-block: var(--sp-2);
+}
 .side-quality select {
+  flex: 0 1 auto;
   min-width: 0;
+  text-overflow: ellipsis;
   font-size: var(--fs-sm);
 }
 .side-foot {

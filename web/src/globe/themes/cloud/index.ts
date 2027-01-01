@@ -4,7 +4,7 @@
 import { Color } from "three/webgpu";
 import { screenUV, texture, vec4 } from "three/tsl";
 import type { NodeState, PaintContext, Painter, PaintFrame } from "../../theme";
-import { Bin, grain, Pass, pixel, rankOf, shoulder, srgb, toned } from "../kit";
+import { Bin, grain, Pass, pixel, rankOf, shoulder, srgb, tinted, toned } from "../kit";
 import { painted } from "../painting";
 import { bodyOf, shapeKey, type Seed } from "./heap";
 import { Maker } from "./maker";
@@ -17,6 +17,26 @@ import { Wells, type Pull } from "./wells";
 const DRIFT = 25;
 /** A pull reaches at least this part of the picture's height, so it is seen from anywhere. */
 const LEAST_REACH = 0.2;
+
+/** Another number whenever something the cloud is made of changes; cheap enough for every frame. */
+function stateKey(nodes: readonly NodeState[]): number {
+  let h = nodes.length;
+  const add = (v: number): void => {
+    h = Math.imul(h ^ (v | 0), 16777619);
+  };
+  for (const { node, shown, glow, dim, colour, form, parent } of nodes) {
+    add(node.id);
+    add(shown ? parent : -1);
+    add(node.x * 1000);
+    add(node.y * 1000);
+    add(node.z * 1000);
+    add(node.weight);
+    add(glow * 100);
+    add((dim > 0.5 ? 64 : 0) + form.length);
+    add(colour.r * 255 + colour.g * 65025 + colour.b * 16581375);
+  }
+  return h;
+}
 
 function paint({ renderer, level, mode, colours, calm, wake }: PaintContext): Painter {
   const bin = new Bin();
@@ -39,7 +59,9 @@ function paint({ renderer, level, mode, colours, calm, wake }: PaintContext): Pa
   let drift = 0;
   let tints: Color[] = [];
 
-  const tint = (c: Color): Color => (dark ? toned(c, 1.3, 0.6) : toned(c, 1.25, 0.56));
+  const tint = tinted((c) => (dark ? toned(c, 1.3, 0.6) : toned(c, 1.25, 0.56)));
+  /** What the cloud was last asked for with. Close up, sizes change with every move of the camera. */
+  let asked = 0;
 
   /** Where the nodes are going to be: the cloud is made for that, not for the way there. */
   const seeds = (nodes: readonly NodeState[]): Seed[] => {
@@ -97,15 +119,19 @@ function paint({ renderer, level, mode, colours, calm, wake }: PaintContext): Pa
 
       if (f.changed) {
         tints = f.nodes.map((n) => tint(n.colour));
-        const all = seeds(f.nodes);
-        const { sun } = AIR[mode];
-        maker.ask({
-          key: shapeKey(all),
-          grid: spend.grid,
-          glowGrid: spend.glow,
-          sun: { x: sun.x, y: sun.y, z: sun.z },
-          seeds: all,
-        });
+        const now = stateKey(f.nodes);
+        if (now !== asked) {
+          asked = now;
+          const all = seeds(f.nodes);
+          const { sun } = AIR[mode];
+          maker.ask({
+            key: shapeKey(all),
+            grid: spend.grid,
+            glowGrid: spend.glow,
+            sun: { x: sun.x, y: sun.y, z: sun.z },
+            seeds: all,
+          });
+        }
       }
       if (f.changed || f.moved) {
         wells.aim(pulls(f));

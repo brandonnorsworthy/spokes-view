@@ -31,6 +31,8 @@ export interface NodeState {
   /** Index of its parent among the nodes; its own for the core, which comes first. */
   readonly parent: number;
   readonly size: number;
+  /** Its size without the limit for nodes close to the camera. */
+  readonly full: number;
   readonly colour: Color;
   readonly form: Form;
   /** Its own light, 0 upward: status and priority. */

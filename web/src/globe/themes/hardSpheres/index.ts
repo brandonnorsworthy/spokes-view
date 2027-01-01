@@ -40,12 +40,16 @@ import {
   eachLine,
   focusOf,
   Instances,
+  mostOf,
   paint as paintOf,
   pixel,
   rankOf,
   reachOf,
   Sheet,
   shoulder,
+  sizeNow,
+  tallness,
+  tinted,
   toned,
   toView,
   type F,
@@ -58,12 +62,17 @@ import { around, type Ball } from "./surroundings";
 
 /** Few and clearly different sizes, so the whole reads as a made thing and not as loose beads. */
 const SIZE: Record<Rank, number> = {
-  root: 1.1,
-  area: 0.66,
-  epic: 0.34,
+  root: 0.85,
+  area: 0.4,
+  epic: 0.27,
   parent: 0.18,
-  leaf: 0.085,
+  leaf: 0.09,
 };
+/** How much larger a ball gets when it is pointed at. */
+const SWELL = 0.12;
+/** A size and its largest part of the height share one number: whole steps of this, and the rest. */
+const STEPS = 2048;
+const packed = (size: number, most: number): number => Math.floor(size * STEPS) + most;
 const KIND: Record<Rank, number> = { leaf: 0, parent: 1, epic: 2, area: 3, root: 4 };
 /** How many neighbours each ball knows: those around it, and those in its light. */
 const KNOWN: Record<Level, { near: number; shade: number }> = {
@@ -90,13 +99,11 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
   const goldColour = new Color(colours.focus);
   const gold = vec3(...goldColour.toArray());
 
-  const tint = (c: Color, root: boolean): Color =>
-    root
-      ? toned(c, 1, dark ? 0.6 : 0.5)
-      : // Only ever an accent: a lit core, an inlay, or the tint of clear glass.
-        dark
-        ? toned(c, 1.15, 0.55)
-        : toned(c, 1.1, 0.45);
+  const rootTint = tinted((c) => toned(c, 1, dark ? 0.6 : 0.5));
+  const tint = tinted((c) =>
+    // Only ever an accent: a lit core, an inlay, or the tint of clear glass.
+    dark ? toned(c, 1.15, 0.47) : toned(c, 1.1, 0.42),
+  );
 
   let room = 0;
   let table = new Float32Array(rows * 4);
@@ -110,7 +117,13 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
   const small = uniform(1);
   const bodyAt = (i: Node<"int">): Node<"vec4"> => {
     const b = cellOf(i, 0);
-    return vec4(b.xyz, b.w.lessThan(0).select(b.w.negate().mul(small), b.w));
+    const own = b.w.abs();
+    const size = own
+      .floor()
+      .div(STEPS)
+      .mul(b.w.lessThan(0).select(small, float(1)));
+    const away = b.xyz.sub(studio.eye).length();
+    return vec4(b.xyz, size.min(own.fract().mul(tallness).mul(away)));
   };
 
   const focus = uniform(20);
@@ -125,8 +138,8 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     )
       .mul(height)
       .mul(reach)
-      .mul(0.13)
-      .min(height.mul(0.04));
+      .mul(0.045)
+      .min(height.mul(0.006));
   const scene = new Scene();
 
   const order = new Instances({ which: 1 }).quads();
@@ -137,7 +150,7 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     const body = bodyAt(which);
     const paintOf0 = cellOf(which, 1);
     const stateOf = cellOf(which, 2);
-    const swell = stateOf.x.mul(0.16).add(1);
+    const swell = stateOf.x.mul(SWELL).add(1);
     const size = body.w.mul(swell);
     const partOf = cellOf(which, 3).z;
     const view = toView(body.xyz);
@@ -153,8 +166,17 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
       .add(px.mul(blur.add(1.5)));
     const isWire = whichOf.greaterThan(count.sub(0.5));
     // A wire: a strip as wide as it is thick, or as blurred.
-    const head = toView(body.xyz);
-    const tail = toView(cellOf(which, 3).xyz);
+    const ends = cellOf(which, 0);
+    const endOf = (at: F): Node<"vec4"> =>
+      bodyAt(isWire.select(at, float(0)).add(0.5).toInt()).toVar();
+    const [a, z0] = [endOf(ends.x), endOf(ends.y)];
+    // From surface to surface, whatever size the two balls have from here.
+    const span = z0.xyz.sub(a.xyz).toVar();
+    const long = span.length().max(0.001).toVar();
+    const start = a.w.mul(0.96).div(long).min(0.5).toVar();
+    const stop = z0.w.mul(0.96).div(long).oneMinus().max(0.5).toVar();
+    const head = toView(a.xyz.add(span.mul(start)));
+    const tail = toView(a.xyz.add(span.mul(stop)));
     const t01 = positionGeometry.x.mul(0.5).add(0.5);
     // The part behind the camera is left out.
     const safe = (p: V3, q: V3): V3 =>
@@ -162,15 +184,22 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     const wireAt = mix(safe(head, tail), safe(tail, head), t01);
     const wz = wireAt.z.negate();
     const wpx = wz.max(0.05).mul(pixel);
-    const thick = float(0.0095).mul(paintOf0.w.add(1)).div(wpx).max(paintOf0.w.mul(0.5).add(0.5));
+    const thick = float(0.0075)
+      .mul(paintOf0.w.add(1))
+      .div(wpx)
+      .min(height.mul(0.0022))
+      .max(paintOf0.w.mul(0.5).add(0.5));
     const half = blurOf(wz).add(thick);
     const aside = tail.sub(head).cross(wireAt).normalize();
     const wireSpot = wireAt.add(aside.mul(positionGeometry.y).mul(half.add(1.2)).mul(wpx));
-    const wire = varying(isWire.select(float(1), float(0)));
-    const across = varying(positionGeometry.y.mul(half.add(1.2)));
-    const halfOf = varying(half);
-    const fullOf = varying(thick);
-    const wireNear = varying(smoothstep(0.8, 3, wz));
+    // Packed: WebGPU passes at most 16 values on from here, whatever their size.
+    const strip = varying(
+      vec4(isWire.select(float(1), float(0)), positionGeometry.y.mul(half.add(1.2)), half, thick),
+    );
+    const [wire, across, halfOf, fullOf] = [strip.x, strip.y, strip.z, strip.w];
+    // No cut ends: a wire fades into what it is fixed to.
+    const run = varying(vec3(smoothstep(0.8, 3, wz), t01, float(0.05).div(long)));
+    const [wireNear, wireRun, wireFade] = [run.x, run.y, run.z];
 
     const m = bin.keep(paintOf("over"));
     m.vertexNode = cameraProjectionMatrix.mul(
@@ -178,13 +207,11 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     );
     const id = varying(which.toFloat());
     const c = varying(body.xyz);
-    const r = varying(size);
+    const ball = varying(vec4(size, blur, px, smoothstep(0.6, 2, z.sub(size))));
+    const [r, soft, unit, near] = [ball.x, ball.y, ball.z, ball.w];
     const hue = varying(paintOf0);
     const state = varying(stateOf);
     const part = varying(partOf);
-    const soft = varying(blur);
-    const unit = varying(px);
-    const near = varying(smoothstep(0.6, 2, z.sub(size)));
     const from = varying(
       body.xyz.add(
         studio.right.mul(positionGeometry.x).add(studio.up.mul(positionGeometry.y)).mul(wide),
@@ -195,6 +222,7 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     const wirePaint = (): Node<"vec4"> => {
       const cover = smoothstep(halfOf.add(0.8), halfOf.sub(0.5), across.abs())
         .mul(fullOf.div(halfOf))
+        .mul(smoothstep(0, wireFade, wireRun.min(wireRun.oneMinus())))
         .mul(wireNear);
       const round = across.div(halfOf).mul(0.5).add(0.5);
       const steel = (dark ? c3(0.15, 0.16, 0.19) : c3(0.36, 0.36, 0.38)).mul(
@@ -252,7 +280,8 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
         const [glass, glaze, epic, area, root] = [is(0), is(1), is(2), is(3), is(4)];
 
         // Turned details: a brass band round an epic, a fine groove round an area.
-        const lat = n.y;
+        // Turned toward the viewer a little, so the inlay never hides behind the pole.
+        const lat = n.dot(studio.up.add(vec3(0, 0.8, 0)).normalize());
         const aa = unit.div(r).mul(1.2).add(soft.mul(unit).div(r));
         const line = (at: number, half: number): F =>
           smoothstep(aa.add(half), float(half).sub(aa).max(0), abs(lat.sub(at))).mul(
@@ -291,7 +320,7 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
         )
           .add(soft.mul(0.012))
           .toVar();
-        const china = dark ? c3(0.5, 0.49, 0.475) : c3(0.84, 0.82, 0.79);
+        const china = dark ? c3(0.42, 0.405, 0.385) : c3(0.6, 0.575, 0.54);
         const steelTone = dark ? c3(0.5, 0.51, 0.54) : c3(0.62, 0.62, 0.64);
         const colour = mix(mix(china, steelTone, metal), hue.rgb, band.max(clear)).toVar();
 
@@ -366,7 +395,8 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
 
         // Glazed porcelain: a soft body under a thin clear coat.
         const coat = seen.mul(fres.mul(0.9).add(0.045)).mul(open.mul(0.6).add(0.4));
-        const porcelain = colour.mul(diffuse).add(coat);
+        // Along its edge it turns away from every light in front of it.
+        const porcelain = colour.mul(diffuse).mul(nv.pow(0.8).mul(0.62).add(0.38)).add(coat);
         const satin = seen
           .mul(mix(colour, vec3(1), fres.mul(0.6)))
           .mul(open.mul(0.7).add(0.3))
@@ -376,9 +406,10 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
         // the middle a small core of the area's colour, seen through it.
         const long = nv.toVar();
         const bent = rd.mul(0.74).sub(n.mul(0.44)).normalize().toVar();
+        // Smoked, with only a breath of the area's colour: that belongs to the light in the middle.
         const smoke = mix(
           dark ? c3(0.5, 0.53, 0.6) : c3(0.74, 0.76, 0.79),
-          hue.rgb.pow(vec3(0.62)),
+          mix(dark ? c3(0.2, 0.21, 0.25) : c3(0.36, 0.37, 0.41), hue.rgb.pow(vec3(0.6)), 0.3),
           area,
         );
         const ink = smoke.pow(vec3(long.mul(1.5).add(0.15)));
@@ -401,21 +432,41 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
           .mul(open.mul(0.6).add(0.4));
         const hit = p.sub(c).div(r);
         const coreB = hit.dot(bent);
-        const coreR = mix(float(0.3), float(0.36), area);
+        const coreR = mix(float(0.34), float(0.33), area);
         const coreMiss = hit.sub(bent.mul(coreB)).length();
         const coreSoft = mix(float(0.07), float(0.03), area).add(aa.mul(1.5));
         const core = smoothstep(coreR.add(coreSoft), coreR.sub(coreSoft), coreMiss).toVar();
         const coreN = hit
           .sub(bent.mul(coreB.add(coreR.mul(coreR).sub(coreMiss.mul(coreMiss)).max(0).sqrt())))
           .normalize();
-        const coreLit = hue.rgb.mul(
-          studio.keyLight
-            .mul(coreN.dot(studio.sun).mul(0.6).add(0.4).max(0))
-            .mul(lamp.mul(0.6).add(0.4))
-            .add(studio.fill(coreN))
-            .add(dark ? 0.16 : 0.05),
-        );
-        const glassy = mix(through, coreLit, core.mul(0.94)).add(
+        const coreLit = hue.rgb
+          .mul(mix(float(dark ? 0.5 : 0.62), float(0.3), area))
+
+          .mul(
+            studio.keyLight
+              .mul(coreN.dot(studio.sun).mul(0.6).add(0.4).max(0))
+              .mul(lamp.mul(0.6).add(0.4))
+              .add(studio.fill(coreN))
+              .add(dark ? 0.1 : 0.05),
+          )
+          .add(
+            // An area's is a lamp: hot in the middle, its colour deepening to the edge.
+            mix(hue.rgb, vec3(1, 0.95, 0.86), coreN.dot(v).max(0).pow(22).mul(0.8))
+              .mul(
+                coreN
+                  .dot(v)
+                  .max(0)
+                  .pow(2.4)
+                  .mul(dark ? 0.8 : 0.75),
+              )
+              .mul(area),
+          );
+        // Its light in the glass round it.
+        const aura = hue.rgb
+          .mul(exp(coreMiss.div(coreR).pow(2).mul(-0.9)))
+          .mul(area)
+          .mul(dark ? 0.5 : 0.28);
+        const glassy = mix(through.add(aura), coreLit, core.mul(0.94)).add(
           seen.mul(fres.mul(0.85).add(0.06)).mul(open.mul(0.5).add(0.5)),
         );
 
@@ -540,13 +591,15 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     grow(nodes.length * 2 + links.length);
     meet(nodes, radius);
     count.value = nodes.length;
-    const tints = nodes.map((n, i) => tint(n.colour, i === 0));
-    const sizes = nodes.map((n) => SIZE[rankOf(n)] * (n.size / (n.node.size || 1)));
+    const tints = nodes.map((n, i) => (i === 0 ? rootTint(n.colour) : tint(n.colour)));
+    const sizes = nodes.map((n) => SIZE[rankOf(n)] * sizeNow(n));
     nodes.forEach((n, i) => {
       const rank = rankOf(n);
       const c = tints[i] ?? n.colour;
       const size = sizes[i] ?? 0;
-      put(i, 0, n.x, n.y, n.z, rank === "leaf" ? -size : size);
+      const most = mostOf(n, (1 + SWELL) * (n.progress === null ? 1 : GAUGE * 1.05));
+      const body = packed(size, most);
+      put(i, 0, n.x, n.y, n.z, rank === "leaf" ? -body : body);
       put(i, 1, c.r, c.g, c.b, KIND[rank] + Math.min(0.5, Math.max(0, n.glow - 0.3)));
       put(i, 2, n.hover, n.selected, n.path, n.dim);
       table[(3 * room + i) * 4 + 2] = n.progress ?? -1;
@@ -554,23 +607,13 @@ function paint({ renderer, level, mode, colours }: PaintContext): Painter {
     });
     const lines = eachLine(f, (k, a, b, link) => {
       const at = nodes.length + k;
-      const long = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1;
-      const on = (t: number): [number, number, number] => [
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t,
-        a.z + (b.z - a.z) * t,
-      ];
-      // From surface to surface.
-      const s = Math.min(0.5, (SIZE[rankOf(a)] * (a.size / (a.node.size || 1)) * 0.97) / long);
-      const e = Math.max(0.5, 1 - (SIZE[rankOf(b)] * (b.size / (b.node.size || 1)) * 0.6) / long);
       const own = tints[nodes.indexOf(b, k)] ?? b.colour;
       const c = link?.colour ?? own.clone().lerp(goldColour, b.path);
       const lit = link ? Math.min(1, link.lit / 2) : 0;
-      put(at, 0, ...on(s), 1);
+      put(at, 0, nodes.indexOf(a), nodes.indexOf(b), 0, 1);
       put(at, 1, c.r, c.g, c.b, lit);
       put(at, 2, Math.max(a.hover, b.hover), b.selected, Math.max(lit, b.path), link ? 0 : b.dim);
-      put(at, 3, ...on(e), 1);
-      middles.set(on((s + e) / 2), at * 3);
+      middles.set([(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2], at * 3);
     });
     if (things !== nodes.length + lines) {
       things = nodes.length + lines;

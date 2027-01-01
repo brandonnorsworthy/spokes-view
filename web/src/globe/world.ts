@@ -69,7 +69,7 @@ const FAR = 450;
  * The largest a node gets on screen: its radius as a part of the height. Close up a to-do right in
  * front of the camera would otherwise outgrow the branch it hangs on.
  */
-const LARGEST: Record<Form, number> = { star: 0.026, sphere: 0.065, gem: 0.07, area: 0.1 };
+export const LARGEST: Record<Form, number> = { star: 0.026, sphere: 0.065, gem: 0.07, area: 0.1 };
 const NOTHING = new Matrix4().makeScale(0, 0, 0);
 /** At most this many nodes are drawn rounder, those over this many pixels in radius. */
 const MOST_NEAR = 64;

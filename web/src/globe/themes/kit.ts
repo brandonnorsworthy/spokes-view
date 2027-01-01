@@ -26,6 +26,7 @@ import {
 } from "three/webgpu";
 import {
   attribute,
+  cameraPosition,
   cameraProjectionMatrix,
   cameraViewMatrix,
   interleavedGradientNoise,
@@ -40,6 +41,7 @@ import {
   vec4,
 } from "three/tsl";
 import type { LinkState, NodeState, PaintFrame } from "../theme";
+import { LARGEST } from "../world";
 
 export type F = Node<"float">;
 export type V3 = Node<"vec3">;
@@ -156,6 +158,35 @@ export const attr = {
 
 /** World size of one drawn pixel at distance 1. Set on every resize. */
 export const pixel = uniform(0.001);
+
+/** World size of the picture's height at distance 1, and that height in drawn pixels. */
+export const tallness = uniform(1);
+export const rows = uniform(1000);
+
+/** The largest radius a node may have on screen, as a part of the height, with all drawn round it. */
+export const mostOf = (n: NodeState, around = 1): number => LARGEST[n.form] / around;
+
+/** How much of its full size a node has while it comes or goes; the limit by distance is not in it. */
+export const sizeNow = (n: NodeState): number => n.full / (n.node.size || 1);
+
+/** A size that stays under such a part of the height at the place `p`. */
+export const within = (size: F, most: F, p: V3): F =>
+  size.min(most.mul(tallness).mul(p.sub(cameraPosition).length()));
+
+/** A colour worked out once for each colour it is asked for. */
+export function tinted(make: (c: Color) => Color): (c: Color) => Color {
+  const known = new Map<string, Color>();
+  return (c) => {
+    const key = `${String(c.r)},${String(c.g)},${String(c.b)}`;
+    let made = known.get(key);
+    if (!made) {
+      // Colours on their way to another are many, and soon of no more use.
+      if (known.size > 500) known.clear();
+      known.set(key, (made = make(c)));
+    }
+    return made;
+  };
+}
 
 /** A sprite facing the camera: its corner's place for a middle and a radius, both in view space. */
 export function facing(middle: V3, radius: F): Node<"vec4"> {
@@ -284,7 +315,9 @@ export class Sheet {
     const part = Math.max(0.5, this.effort);
     const tall = Math.max(1, Math.round(height * part));
     this.target.setSize(Math.max(1, Math.round(width * part)), tall);
-    pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / tall;
+    tallness.value = 2 * Math.tan((camera.fov * Math.PI) / 360);
+    rows.value = tall;
+    pixel.value = tallness.value / tall;
     return tall;
   }
 
